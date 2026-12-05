@@ -13,7 +13,7 @@ export const ROW_STATUS: Record<RowStatus, { label: string; color: string; bg: s
   no_end:    { ...TRAFFIC_STATUS.no_end, label: 'חסר תאריך' },
   pending:   { label: 'ממתין לאישור', color: '#8b5cf6', bg: 'bg-violet-100', text: 'text-violet-700' },
   cancelled: { label: 'בוטל',          color: '#9ca3af', bg: 'bg-gray-100',   text: 'text-gray-600' },
-  missing:   { label: 'לא קיים במערכת', color: '#dc2626', bg: 'bg-red-50',    text: 'text-red-700' },
+  missing:   { label: 'לא קיים במערכת', color: '#7f1d1d', bg: 'bg-red-50',    text: 'text-red-800' },
 };
 export const ROW_STATUS_ORDER: RowStatus[] = ['active', 'upcoming', 'ended', 'no_end', 'pending', 'cancelled', 'missing'];
 

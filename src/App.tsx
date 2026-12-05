@@ -9,10 +9,11 @@ import { loadProjects as loadSheetProjects, loadCustomStations as loadSheetStati
 import * as db from './lib/db';
 import { LoginModal } from './components/LoginModal';
 import { EditorsModal } from './components/EditorsModal';
-import { resolveTrafficLocations, useMinuteTick } from './lib/traffic';
+import { resolveTrafficLocations, useMinuteTick, isTraffic } from './lib/traffic';
 import { TopBar, View, Hit } from './components/shell/TopBar';
 import { SideNav, MobileNav } from './components/shell/SideNav';
 import { DashboardView } from './components/dashboard/DashboardView';
+import { TrafficView } from './components/TrafficView';
 import { currentWeekend, weekendFromId, weekendOptions } from './lib/weekend';
 import { useWeekendFiles } from './lib/useWeekendFiles';
 import { buildWeekendRows, attentionItems } from './lib/weekendModel';
@@ -276,19 +277,23 @@ function App() {
         )}
 
         {isList && (
-          <div className={`transition-all duration-300 border-l border-gray-200 flex flex-col shrink-0 bg-white w-full ${isExpanded ? 'md:w-2/3' : 'md:w-[38%]'}`}>
+          <div className={`transition-all duration-300 border-l border-gray-200 flex flex-col shrink-0 bg-white w-full ${isExpanded ? 'md:w-2/3' : view === 'traffic' ? 'md:w-[56%]' : 'md:w-[38%]'}`}>
             <div className="relative flex-1 overflow-hidden flex flex-col">
               <button onClick={() => setIsExpanded(!isExpanded)} title={isExpanded ? 'הקטן' : 'הרחב'}
                 className="hidden md:block absolute top-2 left-3 p-1.5 bg-white rounded-full shadow-md hover:bg-gray-50 z-10">
                 {isExpanded ? <Minimize2 className="w-4 h-4 text-gray-600" /> : <Maximize2 className="w-4 h-4 text-gray-600" />}
               </button>
-              <StoryPanel tab={panelTab}
+              {view === 'traffic' ? (
+                <TrafficView arrangements={resolvedProjects.filter(isTraffic)} rows={weekendRows} weekend={weekend} file={weekendFile}
+                  activeProject={activeProject} onSelect={selectProject} isExpanded={isExpanded}
+                  canEdit={useDb && editor} onEdit={p => setEditingProject(p)} onDelete={handleDeleteProject} />
+              ) : <StoryPanel tab={panelTab}
                 points={points}         activePoint={activePoint}    onPointSelect={selectStation}
                 projects={resolvedProjects} activeProject={activeProject} onProjectSelect={selectProject}
                 segments={segments}     activeSegment={activeSegment} onSegmentSelect={selectSegment}
                 isExpanded={isExpanded}
                 canEdit={useDb && editor} onEditProject={p => setEditingProject(p)} onDeleteProject={handleDeleteProject}
-              />
+              />}
             </div>
           </div>
         )}
