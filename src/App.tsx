@@ -242,7 +242,6 @@ function App() {
   };
 
   const handleAddProject = async (s: Omit<Project, 'id'>) => {
-    setShowAddProject(false);
     try {
       const saved = await db.saveProject(s);
       setProjects(prev => [...prev, saved]); setActiveProject(saved); setSyncStatus('ok');
@@ -364,9 +363,12 @@ function App() {
           }} />
       )}
       {showAddStation && <AddStationForm onSubmit={handleAddStation} onClose={() => setShowAddStation(false)} />}
-      {showAddProject && <AddProjectForm onSubmit={handleAddProject} onClose={() => setShowAddProject(false)} />}
+      {showAddProject && (
+        <AddProjectForm onSubmit={handleAddProject} onClose={() => { setShowAddProject(false); setPresetStation(null); }}
+          projects={resolvedProjects} stations={points} presetStation={presetStation} />
+      )}
       {editingProject && (
-        <AddProjectForm key={editingProject.id} initial={editingProject}
+        <AddProjectForm key={editingProject.id} initial={editingProject} projects={resolvedProjects} stations={points}
           onSubmit={handleUpdateProject} onClose={() => setEditingProject(null)} />
       )}
       {showEditors && userEmail && <EditorsModal myEmail={userEmail} onClose={() => setShowEditors(false)} />}

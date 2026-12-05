@@ -193,7 +193,18 @@ export function TrafficTab({ arrangements, activeProject, onSelect, isExpanded, 
                             <Detail icon={<Building2 size={13} />} label="יזם ההסדר">
                               {p.initiator || <span className="text-gray-400">לא הוזן</span>}
                             </Detail>
-                            {p.arrangementStatus && <Detail icon={<ClipboardCheck size={13} />} label="סטטוס">{p.arrangementStatus}</Detail>}
+                            {(p.extra?.kind || p.arrangementStatus) && (
+                              <Detail icon={<ClipboardCheck size={13} />} label={p.extra?.handlingStatus ? 'סוג וסטטוס טיפול' : ['זמני', 'קבוע'].includes(p.arrangementStatus ?? '') ? 'סוג ההסדר' : 'סטטוס'}>
+                                {[p.extra?.kind ?? p.arrangementStatus, p.extra?.handlingStatus].filter(Boolean).join(' · ')}
+                              </Detail>
+                            )}
+                            {p.extra?.requestNumbers && <Detail icon={<ClipboardCheck size={13} />} label="מספרי בקשה">{p.extra.requestNumbers}</Detail>}
+                            {p.extra?.projectManager && <Detail icon={<Building2 size={13} />} label={'מנה"פ / אחראי'}>{p.extra.projectManager}</Detail>}
+                            {!!p.extra?.files?.length && (
+                              <Detail icon={<StickyNote size={13} />} label="קבצים">
+                                {p.extra.files.map(f => <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="block text-blue-600 hover:underline truncate">{f.name}</a>)}
+                              </Detail>
+                            )}
                             {(p.department || p.adminHead) && (
                               <Detail icon={<Landmark size={13} />} label="אגף וראש מנהלת">
                                 {[p.department && `אגף: ${p.department}`, p.adminHead && `ראש מנהלת: ${p.adminHead}`].filter(Boolean).join(' · ')}
