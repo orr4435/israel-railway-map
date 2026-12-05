@@ -7,7 +7,7 @@ import { AddStationForm } from './components/AddStationForm';
 import { AddProjectForm } from './components/AddProjectForm';
 import { loadProjects as loadSheetProjects, loadCustomStations as loadSheetStations } from './lib/sheets';
 import * as db from './lib/db';
-import { LoginModal } from './components/LoginModal';
+import { LoginModal, LoginScreen, NoAccessScreen } from './components/LoginModal';
 import { EditorsModal } from './components/EditorsModal';
 import { resolveTrafficLocations, useMinuteTick, isTraffic, matchStation } from './lib/traffic';
 import { TopBar, View, Hit } from './components/shell/TopBar';
@@ -60,7 +60,9 @@ function App() {
   const useDb = db.supabaseEnabled;
   const [userEmail,  setUserEmail]  = useState<string | null>(null);
   const [role,       setRole]       = useState<db.Role | null>(null);
-  const editor = role !== null;
+  const [authChecked, setAuthChecked] = useState(!useDb);   // the whole system needs a signed-in user (Supabase mode)
+  const editor = db.canEditRole(role);
+  const hasAccess = !useDb || role !== null;
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [showEditors,    setShowEditors]    = useState(false);
   const [login,      setLogin]      = useState<{ reason?: string; then?: () => void } | null>(null);
@@ -68,8 +70,8 @@ function App() {
   useEffect(() => {
     if (!useDb) return;
     const apply = async (email: string | null) => {
-      setUserEmail(email);
-      setRole(email ? await db.myRole() : null);
+      const r = email ? await db.myRole() : null;
+      setUserEmail(email); setRole(r); setAuthChecked(true);
     };
     db.getSession().then(s => apply(s?.user.email ?? null));
     return db.onAuthChange(s => { apply(s?.user.email ?? null); });
@@ -91,7 +93,7 @@ function App() {
   const tick = useMinuteTick();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const now = useMemo(() => new Date(), [tick]);
-  const weekendData = useWeekendFiles(useDb, userEmail);
+  const weekendData = useWeekendFiles(useDb && hasAccess, userEmail);
   const [weekendId, setWeekendId] = useState(() => currentWeekend().id);
   const weekend = useMemo(() => weekendFromId(weekendId), [weekendId]);
   const weekends = useMemo(() => weekendOptions(Object.keys(weekendData.files)), [weekendData.files]);
@@ -137,12 +139,21 @@ function App() {
   useEffect(() => {
     fetchStations();
     fetchSegments();
-    if (useDb) fetchFromDb(); else fetchFromSheets();
+    if (!useDb) fetchFromSheets();
     const onHash = () => setViewState(readView());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Database records load only for a signed-in user on the list, and are cleared on sign-out
+  useEffect(() => {
+    if (!useDb) return;
+    if (role !== null) { fetchFromDb(); return; }
+    setProjects([]); setActiveProject(undefined); setEditingProject(null);
+    setPoints(prev => prev.filter(p => !p.id.startsWith('stn-')));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useDb, role !== null, userEmail]);
 
   // ── GeoJSON loaders ────────────────────────────────────────────────────────
 
@@ -298,6 +309,11 @@ function App() {
   const showMap = isList || view === 'map';
   const panelTab = view === 'traffic' ? 'projects' : view === 'rail' ? 'rail' : 'stations';
 
+  // The system is private: nothing is shown until a user on the list signs in
+  if (useDb && !authChecked) return <LoginScreen checking />;
+  if (useDb && !userEmail) return <LoginScreen />;
+  if (useDb && !hasAccess) return <NoAccessScreen email={userEmail!} onSignOut={() => db.signOut()} />;
+
   return (
     <div className="h-[100dvh] flex flex-col overflow-hidden bg-[#f1f4f9]" dir="rtl">
       <TopBar
@@ -306,7 +322,7 @@ function App() {
         weekend={weekend} weekends={weekends} onWeekend={setWeekendId} weekendsWithData={new Set(Object.keys(weekendData.files))}
         onAddStation={() => requireEditor(() => setShowAddStation(true))}
         onAddProject={() => requireEditor(() => setShowAddProject(true))}
-        userEmail={userEmail} roleLabel={role === 'superadmin' ? 'מנהל על' : role ? 'עורך' : 'צפייה בלבד'} isSuperadmin={role === 'superadmin'}
+        userEmail={userEmail} roleLabel={role ? db.ROLE_LABEL[role] : 'צפייה בלבד'} isSuperadmin={role === 'superadmin'}
         onLogin={() => setLogin({})} onLogout={() => db.signOut()} onEditors={() => setShowEditors(true)}
         onRefresh={() => { fetchFromDb(); weekendData.reload(); }} syncing={syncStatus === 'loading'}
         onJimmy={() => (jimmyOpen ? closeJimmy() : setJimmyOpen(true))} jimmyOpen={jimmyOpen} jimmyCount={attention.length}
@@ -414,7 +430,7 @@ function App() {
           onSignedIn={async () => {
             const r = await db.myRole();
             setRole(r);
-            if (r !== null) { const then = login.then; setLogin(null); then?.(); }
+            if (db.canEditRole(r)) { const then = login.then; setLogin(null); then?.(); }
             else setLogin({ reason: 'ההתחברות הצליחה, אבל המשתמש אינו מוגדר כעורך. פנה למנהל המערכת.' });
           }} />
       )}

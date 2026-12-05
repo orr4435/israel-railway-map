@@ -39,7 +39,7 @@ export function EditorsModal({ myEmail, onClose }: Props) {
   const [busy, setBusy]       = useState(false);
   const [newUser, setNewUser] = useState('');
   const [newPass, setNewPass] = useState('');
-  const [newRole, setNewRole] = useState<db.Role>('editor');
+  const [newRole, setNewRole] = useState<db.Role>('viewer');
   const [confirm, setConfirm] = useState<string | null>(null);       // email waiting for a second click to remove
   const [pwFor, setPwFor]     = useState<string | null>(null);       // email whose password is being set
   const [pwValue, setPwValue] = useState('');
@@ -80,7 +80,7 @@ export function EditorsModal({ myEmail, onClose }: Props) {
     <div className="fixed inset-0 bg-black/50 z-[10000] flex items-center justify-center p-4" dir="rtl" onClick={onClose}>
       <div className="bg-white rounded-xl shadow-2xl p-6 w-full max-w-2xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2"><Users size={18} /> ניהול עורכים</h2>
+          <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2"><Users size={18} /> ניהול משתמשים</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700" title="סגור"><X size={18} /></button>
         </div>
 
@@ -115,6 +115,7 @@ export function EditorsModal({ myEmail, onClose }: Props) {
                       <select value={r.role} disabled={busy || me}
                         onChange={e => run(async () => { await db.saveEditor(r.email, '', e.target.value as db.Role); })}
                         className="text-xs border border-gray-200 rounded px-1.5 py-1 bg-white">
+                        <option value="viewer">צפייה בלבד</option>
                         <option value="editor">עורך</option>
                         <option value="superadmin">מנהל על</option>
                       </select>
@@ -133,7 +134,7 @@ export function EditorsModal({ myEmail, onClose }: Props) {
                         <button disabled={busy} onClick={() => run(async () => { await db.removeEditor(r.email); return `${short(r.email)} הוסר`; })}
                           className="text-xs text-white bg-red-600 rounded px-2 py-1 hover:bg-red-700">לאשר הסרה</button>
                       ) : (
-                        <button disabled={busy} onClick={() => setConfirm(r.email)} title="הסר עורך"
+                        <button disabled={busy} onClick={() => setConfirm(r.email)} title="הסר משתמש"
                           className="text-gray-400 hover:text-red-600 p-1"><Trash2 size={15} /></button>
                       ))}
                     </td>
@@ -145,7 +146,7 @@ export function EditorsModal({ myEmail, onClose }: Props) {
         )}
 
         <form className="space-y-2 border border-gray-100 rounded-lg p-3 bg-gray-50" onSubmit={addEditor}>
-          <p className="text-sm font-semibold text-gray-700 flex items-center gap-1.5"><UserPlus size={14} /> הוספת עורך</p>
+          <p className="text-sm font-semibold text-gray-700 flex items-center gap-1.5"><UserPlus size={14} /> הוספת משתמש</p>
           <div className="flex flex-wrap gap-2 items-end">
             <div className="flex-1 min-w-[9rem]">
               <label className="block text-xs font-medium text-gray-600 mb-1">שם משתמש או אימייל</label>
@@ -157,6 +158,7 @@ export function EditorsModal({ myEmail, onClose }: Props) {
               <PasswordInput value={newPass} onChange={setNewPass} />
             </div>
             <select value={newRole} onChange={e => setNewRole(e.target.value as db.Role)} className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white">
+              <option value="viewer">צפייה בלבד</option>
               <option value="editor">עורך</option>
               <option value="superadmin">מנהל על</option>
             </select>
@@ -172,8 +174,8 @@ export function EditorsModal({ myEmail, onClose }: Props) {
 
         <div className="text-xs text-gray-500 space-y-1">
           <p>שם משתמש קצר כמו "dana" הופך ל-dana@{db.USERNAME_DOMAIN}. אפשר גם להזין אימייל מלא.</p>
-          <p>מעבירים לעורך את שם המשתמש והסיסמה. לאיפוס סיסמה לוחצים על סמל המפתח בשורה שלו.</p>
-          <p>עורך מוסיף, עורך ומוחק רשומות. מנהל על יכול גם לנהל את רשימת העורכים.</p>
+          <p>מעבירים למשתמש את שם המשתמש והסיסמה. לאיפוס סיסמה לוחצים על סמל המפתח בשורה שלו.</p>
+          <p>רק משתמשים ברשימה הזו יכולים להיכנס למערכת. צפייה בלבד: רואה הכל ולא משנה דבר. עורך: מוסיף, עורך ומוחק רשומות. מנהל על: גם מנהל את רשימת המשתמשים.</p>
         </div>
       </div>
     </div>

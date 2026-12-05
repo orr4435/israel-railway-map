@@ -3,6 +3,7 @@ import { Weekend, dayTime, arrangementSpan, hasDates } from './weekend';
 import { WeekendRow, AttentionItem, ROW_STATUS, countBy } from './weekendModel';
 import { WeekendSummary, totals, coverageOf } from './weekendData';
 import { formatDateTime, isTraffic } from './traffic';
+import { accessToken } from './db';
 
 export type ItemIcon = 'missing' | 'pending' | 'cancelled' | 'gap' | 'info' | 'date' | 'active' | 'dot';
 export interface AnswerItem { icon: ItemIcon; strong: string; text?: string; sub?: string }
@@ -142,8 +143,9 @@ export function buildContext(d: JimmyData) {
 }
 
 export async function askModel(question: string, d: JimmyData, history: ChatMsg[]): Promise<string> {
+  const token = await accessToken();
   const res = await fetch('/.netlify/functions/jimmy', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({
       question, context: buildContext(d),
       history: history.filter(m => !m.pending).map(m => ({ role: m.role, text: m.text ?? (m.answer ? [m.answer.intro, ...(m.answer.items ?? []).map(i => `${i.strong} ${i.text ?? i.sub ?? ''}`)].join('\n') : '') })),

@@ -116,9 +116,9 @@ function projectToRow(p: Omit<Project, 'id'>): Row {
     sub_project:              n(p.subProject),
     representative:           n(p.representative),
     blockage_status:          n(p.blockageStatus),
-    image:                    n(p.image),
+    image:                    n(unsign(p.image) ?? undefined),
     notes:                    n(p.notes),
-    ...(hasExtraColumn ? { extra: cleanExtra(p.extra) } : {}),
+    ...(hasExtraColumn ? { extra: cleanExtra(p.extra?.files ? { ...p.extra, files: p.extra.files.map(f => ({ ...f, url: unsign(f.url) ?? f.url })) } : p.extra) } : {}),
   };
 }
 
@@ -143,11 +143,11 @@ function stationToRow(st: Omit<StoryPoint, 'id'>): Row {
   };
 }
 
-// ── Reads (public) ─────────────────────────────────────────────────────────────
+// ── Reads (users on the list only, once setup_private.sql has run) ─────────────
 export async function loadProjects(): Promise<Project[]> {
   const { data, error } = await client().from('projects').select('*').order('created_at');
   if (error) throw new Error(error.message);
-  return (data ?? []).map(rowToProject);
+  return signProjects((data ?? []).map(rowToProject));
 }
 
 export async function loadCustomStations(): Promise<StoryPoint[]> {
@@ -166,13 +166,13 @@ function explain(message: string): Error {
 export async function saveProject(p: Omit<Project, 'id'>): Promise<Project> {
   const { data, error } = await client().from('projects').insert(projectToRow(p)).select().single();
   if (error) throw explain(error.message);
-  return rowToProject(data);
+  return (await signProjects([rowToProject(data)]))[0];
 }
 
 export async function updateProject(p: Project): Promise<Project> {
   const { data, error } = await client().from('projects').update(projectToRow(p)).eq('id', p.id).select().single();
   if (error) throw explain(error.message);
-  return rowToProject(data);
+  return (await signProjects([rowToProject(data)]))[0];
 }
 
 export async function deleteProject(id: string): Promise<void> {
@@ -221,15 +221,29 @@ export async function isEditor(): Promise<boolean> {
   return !error && data === true;
 }
 
-// ── Roles: editor (add, edit, delete records) and superadmin (also manages editors) ──
-export type Role = 'editor' | 'superadmin';
+// ── Roles: viewer (sees everything), editor (adds, edits, deletes), superadmin (also manages users) ──
+export type Role = 'viewer' | 'editor' | 'superadmin';
+export const ROLE_LABEL: Record<Role, string> = { viewer: 'צפייה בלבד', editor: 'עורך', superadmin: 'מנהל על' };
+export const canEditRole = (r: Role | null) => r === 'editor' || r === 'superadmin';
 
-/** The signed-in user's role, or null for viewers. Works before the role column exists (falls back to is_editor). */
+/**
+ * The signed-in user's role, or null when the user is not on the users list (no access).
+ * Before supabase/setup_private.sql has run there is no is_member(); any signed-in user is then a viewer.
+ */
 export async function myRole(): Promise<Role | null> {
   if (!supabase) return null;
   const { data, error } = await supabase.rpc('is_superadmin');
   if (!error && data === true) return 'superadmin';
-  return (await isEditor()) ? 'editor' : null;
+  if (await isEditor()) return 'editor';
+  const m = await supabase.rpc('is_member');
+  if (m.error) return /is_member|function|PGRST202/i.test(`${m.error.code} ${m.error.message}`) ? 'viewer' : null;
+  return m.data === true ? 'viewer' : null;
+}
+
+/** The current access token, for calls to our own Netlify functions. */
+export async function accessToken(): Promise<string | null> {
+  if (!supabase) return null;
+  return (await supabase.auth.getSession()).data.session?.access_token ?? null;
 }
 
 export interface EditorRow { email: string; role: Role; has_login: boolean; last_sign_in_at: string | null }
@@ -292,15 +306,62 @@ export async function deleteWeekendFile(weekendId: string): Promise<void> {
 
 const BUCKET = 'project-files';
 
-/** Uploads a file to the public bucket and returns its path and public URL. */
+// ── Private files ──────────────────────────────────────────────────────────────
+// The bucket is private (setup_private.sql). The database stores "storage:<path>"; in memory the app
+// works with signed links that expire, and saving maps them back to "storage:<path>".
+const STORAGE = 'storage:';
+const SIGN_SECONDS = 24 * 3600;
+const signedToRef: Record<string, string> = {};
+const linkPrefixes = () => ['public', 'sign'].map(k => `${URL}/storage/v1/object/${k}/${BUCKET}/`);
+
+/** The bucket path of a stored reference, or of a public/signed link to our bucket; else null. */
+function storagePath(v: string): string | null {
+  if (v.startsWith(STORAGE)) return v.slice(STORAGE.length);
+  const pre = URL ? linkPrefixes().find(x => v.startsWith(x)) : undefined;
+  return pre ? decodeURIComponent(v.slice(pre.length).split('?')[0]) : null;
+}
+
+/** Signs every stored reference in one request: bucket path → signed link. */
+async function signAll(values: string[]): Promise<Record<string, string>> {
+  const paths = [...new Set(values.map(storagePath).filter((p): p is string => !!p))];
+  const out: Record<string, string> = {};
+  if (!paths.length || !supabase) return out;
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(paths, SIGN_SECONDS);
+  if (error || !data) return out;
+  data.forEach(d => { if (d.path && d.signedUrl) { out[d.path] = d.signedUrl; signedToRef[d.signedUrl] = STORAGE + d.path; } });
+  return out;
+}
+
+/** Signed link → "storage:<path>" before saving; anything else unchanged. */
+function unsign(v: string | null | undefined): string | null | undefined {
+  if (!v) return v;
+  if (signedToRef[v]) return signedToRef[v];
+  const p = storagePath(v);
+  return p !== null ? STORAGE + p : v;
+}
+
+/** Replaces stored file references in the projects' image and files with signed links. */
+export async function signProjects(ps: Project[]): Promise<Project[]> {
+  const refs = ps.flatMap(p => [p.image ?? '', ...(p.extra?.files ?? []).map(f => f.url)]).filter(Boolean);
+  const signed = await signAll(refs);
+  const sign = (v: string) => { const p = storagePath(v); return p && signed[p] ? signed[p] : v; };
+  return ps.map(p => ({
+    ...p,
+    image: p.image ? sign(p.image) : p.image,
+    extra: p.extra?.files?.length ? { ...p.extra, files: p.extra.files.map(f => ({ ...f, url: sign(f.url) })) } : p.extra,
+  }));
+}
+
+/** A signed link for one stored file. */
+export async function fileUrl(path: string): Promise<string | undefined> {
+  return (await signAll([STORAGE + path]))[path];
+}
+
+/** Uploads a file to the private bucket; returns its path and a signed link (saved as "storage:<path>"). */
 export async function uploadFile(folder: string, file: File): Promise<{ path: string; url: string }> {
   const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : '';
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
   const { error } = await client().storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false });
   if (error) throw explain(error.message);
-  return { path, url: client().storage.from(BUCKET).getPublicUrl(path).data.publicUrl };
-}
-
-export function fileUrl(path: string): string {
-  return client().storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  return { path, url: (await fileUrl(path)) ?? STORAGE + path };
 }

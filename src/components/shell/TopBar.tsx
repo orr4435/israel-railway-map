@@ -168,7 +168,7 @@ export function TopBar(p: Props) {
               </button>
               {p.isSuperadmin && (
                 <button onClick={() => { setUserOpen(false); p.onEditors(); }} className="w-full flex items-center gap-2 text-right px-3 py-2 text-sm hover:bg-gray-50">
-                  <Users size={14} /> ניהול עורכים
+                  <Users size={14} /> ניהול משתמשים
                 </button>
               )}
               <button onClick={() => { setUserOpen(false); p.onLogout(); }} className="w-full flex items-center gap-2 text-right px-3 py-2 text-sm hover:bg-gray-50 text-red-600">
