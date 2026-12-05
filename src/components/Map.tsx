@@ -118,6 +118,29 @@ function MapLegend({ counts, visible, onToggle, showTraffic, showStations }: {
   );
 }
 
+// "My location" button under the zoom control
+function LocateButton() {
+  const map = useMap();
+  const [busy, setBusy] = useState(false);
+  const [marker, setMarker] = useState<L.LatLng | null>(null);
+  const go = () => {
+    if (!navigator.geolocation) return;
+    setBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      pos => { const ll = L.latLng(pos.coords.latitude, pos.coords.longitude); setMarker(ll); map.flyTo(ll, 14); setBusy(false); },
+      () => setBusy(false), { enableHighAccuracy: true, timeout: 10000 });
+  };
+  return (
+    <>
+      <button type="button" onClick={go} title="המיקום שלי"
+        className="absolute top-[84px] left-[10px] z-[1000] w-[34px] h-[34px] bg-white rounded-md border-2 border-black/20 flex items-center justify-center text-base hover:bg-gray-50">
+        {busy ? '…' : '📍'}
+      </button>
+      {marker && <Marker position={marker} icon={makeCircleIcon('#2563eb', 16, true)} />}
+    </>
+  );
+}
+
 // ── Fly-to ────────────────────────────────────────────────────────────────────
 function MapTransition({ target }: { target?: { lat: number; lng: number } }) {
   const map = useMap();
@@ -415,6 +438,7 @@ export function Map({ points, activePoint, onMarkerClick, projects: allProjects,
         url="https://il-livemap-tiles3.waze.com/tiles/{z}/{x}/{y}.png"
       />
       <MapTransition target={flyTarget} />
+      <LocateButton />
 
       {/* מסילות — colored by STATUS_NAM */}
       {statusGeoJSON && layers.railLines && (

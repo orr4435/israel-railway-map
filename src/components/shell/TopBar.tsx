@@ -49,6 +49,7 @@ export function TopBar(p: Props) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
+  const [phoneSearch, setPhoneSearch] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const searchRef = useClickAway<HTMLDivElement>(searchOpen, () => setSearchOpen(false));
   const addRef = useClickAway<HTMLDivElement>(addOpen, () => setAddOpen(false));
@@ -75,7 +76,7 @@ export function TopBar(p: Props) {
     ];
   }, [q, p.points, p.segments, p.projects]);
 
-  const pick = (h: Hit) => { p.onPick(h); setSearchOpen(false); setQ(''); };
+  const pick = (h: Hit) => { p.onPick(h); setSearchOpen(false); setQ(''); setPhoneSearch(false); };
 
   return (
     <header className="bg-[#16244a] text-white h-14 shrink-0 flex items-center gap-2 sm:gap-3 px-2 sm:px-4 relative z-[1100]" dir="rtl">
@@ -89,13 +90,16 @@ export function TopBar(p: Props) {
         {p.view === 'dashboard' && <span className="text-blue-200 mr-1">· מבט על</span>}
       </div>
 
-      {/* search */}
-      <div ref={searchRef} className="relative flex-1 max-w-xl mx-auto hidden sm:block">
+      {/* search (phones: opens as a row under the bar) */}
+      <button onClick={() => { setPhoneSearch(s => !s); setTimeout(() => inputRef.current?.focus(), 50); }} className="sm:hidden p-2 rounded-lg hover:bg-white/10 mr-auto" title="חיפוש"><Search size={19} /></button>
+      <div ref={searchRef} className={`flex-1 max-w-xl mx-auto ${phoneSearch ? 'absolute top-full inset-x-0 bg-[#16244a] px-2 pb-2 max-w-none block' : 'relative hidden sm:block'}`}>
+        <div className="relative">
         <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input ref={inputRef} value={q} onChange={e => { setQ(e.target.value); setSearchOpen(true); }} onFocus={() => setSearchOpen(true)}
           placeholder='חיפוש תחנה, מסילה, פרויקט או מנה"פ...'
           className="w-full rounded-lg bg-white text-gray-800 text-sm pr-9 pl-14 py-2 focus:outline-none focus:ring-2 focus:ring-blue-300" />
-        <kbd className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-gray-400 border border-gray-200 rounded px-1.5 py-0.5 font-sans" dir="ltr">Ctrl K</kbd>
+        <kbd className="hidden sm:block absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-gray-400 border border-gray-200 rounded px-1.5 py-0.5 font-sans" dir="ltr">Ctrl K</kbd>
+        </div>
         {searchOpen && q.trim().length >= 2 && (
           <div className="absolute top-full mt-1 inset-x-0 bg-white text-gray-800 rounded-xl shadow-2xl border border-gray-100 max-h-[60vh] overflow-y-auto py-1">
             {hits.length === 0 && <p className="text-sm text-gray-400 px-4 py-3">לא נמצאו תוצאות</p>}
@@ -115,7 +119,7 @@ export function TopBar(p: Props) {
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 sm:gap-2 mr-auto sm:mr-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 sm:mr-0">
         {/* weekend picker */}
         <label className="relative flex items-center gap-1.5 bg-white/10 hover:bg-white/15 rounded-lg px-2.5 py-1.5 text-sm font-semibold cursor-pointer" title="סוף השבוע המוצג">
           <CalendarDays size={15} className="text-blue-200" />
@@ -157,6 +161,8 @@ export function TopBar(p: Props) {
                 <p className="text-sm font-semibold truncate" dir="ltr">{p.userEmail}</p>
                 {p.roleLabel && <p className="text-[11px] text-gray-400">{p.roleLabel}</p>}
               </div>
+              <button onClick={() => { setUserOpen(false); p.onAddProject(); }} className="sm:hidden w-full flex items-center gap-2 text-right px-3 py-2 text-sm hover:bg-gray-50"><Plus size={14} /> הוסף פרויקט / הסדר</button>
+              <button onClick={() => { setUserOpen(false); p.onAddStation(); }} className="sm:hidden w-full flex items-center gap-2 text-right px-3 py-2 text-sm hover:bg-gray-50"><Plus size={14} /> הוסף תחנה</button>
               <button onClick={() => { setUserOpen(false); p.onRefresh(); }} className="w-full flex items-center gap-2 text-right px-3 py-2 text-sm hover:bg-gray-50">
                 <RefreshCw size={14} className={p.syncing ? 'animate-spin' : ''} /> רענון נתונים
               </button>

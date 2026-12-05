@@ -25,6 +25,7 @@ export interface DashboardProps {
   scrollTarget?: string | null;          // element id to scroll to (e.g. "demand")
   marked?: Set<string>;                  // arrangement ids marked by Jimmy
   highlightCard?: number | null;         // card number highlighted by the tour
+  onPdf?: () => void;                    // print / save the weekend summary as PDF
 }
 
 const ICON: Record<AttentionItem['icon'], JSX.Element> = {
@@ -187,7 +188,8 @@ export function DashboardView(p: DashboardProps) {
 
         <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr_1.2fr] gap-4">
           {/* (6) demand summary */}
-          <Card n={6} id="demand" title="סיכום דרישות פתוחות - כללי" sub={`סופ"ש ${p.weekend.fullLabel}`} highlight={hl(6)}>
+          <Card n={6} id="demand" title="סיכום דרישות פתוחות - כללי" sub={`סופ"ש ${p.weekend.fullLabel}`} highlight={hl(6)}
+            right={p.onPdf && <button onClick={p.onPdf} className="text-xs font-semibold border border-gray-200 rounded-lg px-2.5 py-1 hover:bg-gray-50 whitespace-nowrap">⬇ PDF להנהלה</button>}>
             {!s?.resources.length ? <Empty>יוצג אחרי העלאת קובץ הנתונים של סוף השבוע</Empty> : (
               <>
                 <div className="overflow-x-auto">

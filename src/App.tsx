@@ -15,6 +15,8 @@ import { SideNav, MobileNav } from './components/shell/SideNav';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { TrafficView } from './components/TrafficView';
 import { StationCard } from './components/StationCard';
+import { MobileStations, MobileSummary, useIsMobile } from './components/mobile/MobileScreens';
+import { printWeekendSummary } from './lib/printSummary';
 import { currentWeekend, weekendFromId, weekendOptions } from './lib/weekend';
 import { useWeekendFiles } from './lib/useWeekendFiles';
 import { buildWeekendRows, attentionItems } from './lib/weekendModel';
@@ -43,6 +45,7 @@ function App() {
   const [syncStatus,    setSyncStatus]    = useState<SyncStatus>('idle');
 
   const [view, setViewState] = useState<View>(readView);
+  const isMobile = useIsMobile();
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const setView = useCallback((v: View) => {
@@ -289,7 +292,19 @@ function App() {
       <div className="flex-1 flex overflow-hidden min-h-0">
         <SideNav view={view} onView={setView} badge={attention.length} collapsed={navCollapsed} />
 
-        {(view === 'dashboard' || view === 'summary') && (
+        {isMobile && view === 'summary' && (
+          <main className="flex-1 min-w-0">
+            <MobileSummary weekend={weekend} file={weekendFile} rows={weekendRows} attention={attention} />
+          </main>
+        )}
+        {isMobile && view === 'stations' && (
+          <main className="flex-1 min-w-0">
+            <MobileStations points={points} weekendStations={weekendStations}
+              onPick={st => { selectStation(st); setStationCard(st); setView('map'); }} />
+          </main>
+        )}
+
+        {(view === 'dashboard' || (view === 'summary' && !isMobile)) && (
           <main className="flex-1 min-w-0">
             <DashboardView
               points={points} weekend={weekend} file={weekendFile} rows={weekendRows} attention={attention} now={now}
@@ -297,11 +312,12 @@ function App() {
               onUpload={f => weekendData.upload(weekendId, f)} onRemove={() => weekendData.remove(weekendId)}
               requireEditor={requireEditor} onOpenMap={() => setView('map')} onSelectProject={openProject}
               scrollTarget={scrollTarget}
+              onPdf={() => printWeekendSummary(weekend, weekendRows, attention, weekendFile?.data)}
             />
           </main>
         )}
 
-        {isList && (
+        {isList && !(isMobile && view === 'stations') && (
           <div className={`transition-all duration-300 border-l border-gray-200 flex flex-col shrink-0 bg-white w-full ${isExpanded ? 'md:w-2/3' : view === 'traffic' ? 'md:w-[56%]' : 'md:w-[38%]'}`}>
             <div className="relative flex-1 overflow-hidden flex flex-col">
               <button onClick={() => setIsExpanded(!isExpanded)} title={isExpanded ? 'הקטן' : 'הרחב'}
@@ -310,7 +326,7 @@ function App() {
               </button>
               {view === 'traffic' ? (
                 <TrafficView arrangements={resolvedProjects.filter(isTraffic)} rows={weekendRows} weekend={weekend} file={weekendFile}
-                  activeProject={activeProject} onSelect={selectProject} isExpanded={isExpanded}
+                  activeProject={activeProject} onSelect={p => { selectProject(p); if (isMobile) setView('map'); }} isExpanded={isExpanded}
                   canEdit={useDb && editor} onEdit={p => setEditingProject(p)} onDelete={handleDeleteProject} />
               ) : <StoryPanel tab={panelTab}
                 points={points}         activePoint={activePoint}    onPointSelect={selectStation}
