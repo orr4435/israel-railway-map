@@ -9,11 +9,12 @@ import { loadProjects as loadSheetProjects, loadCustomStations as loadSheetStati
 import * as db from './lib/db';
 import { LoginModal } from './components/LoginModal';
 import { EditorsModal } from './components/EditorsModal';
-import { resolveTrafficLocations, useMinuteTick, isTraffic } from './lib/traffic';
+import { resolveTrafficLocations, useMinuteTick, isTraffic, matchStation } from './lib/traffic';
 import { TopBar, View, Hit } from './components/shell/TopBar';
 import { SideNav, MobileNav } from './components/shell/SideNav';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { TrafficView } from './components/TrafficView';
+import { StationCard } from './components/StationCard';
 import { currentWeekend, weekendFromId, weekendOptions } from './lib/weekend';
 import { useWeekendFiles } from './lib/useWeekendFiles';
 import { buildWeekendRows, attentionItems } from './lib/weekendModel';
@@ -94,6 +95,31 @@ function App() {
     () => buildWeekendRows(resolvedProjects, weekendFile?.data, points, weekend, now),
     [resolvedProjects, weekendFile, points, weekend, now]);
   const attention = useMemo(() => attentionItems(weekendRows, weekendFile?.data), [weekendRows, weekendFile]);
+  const weekendIds = useMemo(() => new Set(weekendRows.filter(r => r.arrangement && r.status !== 'cancelled').map(r => r.arrangement!.id)), [weekendRows]);
+
+  // arrangements per station title (by the linked stations, the matched station, or the location name)
+  const byStation = useMemo(() => {
+    const m: Record<string, Project[]> = {};
+    resolvedProjects.filter(isTraffic).forEach(p => {
+      const names = new Set<string>(p.extra?.stations ?? []);
+      const st = p.matchedStation ?? (p.locationName ? matchStation(p.locationName, points)?.title : undefined);
+      if (st) names.add(st);
+      names.forEach(n => { (m[n] ??= []).push(p); });
+    });
+    return m;
+  }, [resolvedProjects, points]);
+  const weekendStations = useMemo(() => new Set(Object.entries(byStation).filter(([, ps]) => ps.some(p => weekendIds.has(p.id))).map(([n]) => n)), [byStation, weekendIds]);
+  const [stationCard, setStationCard] = useState<StoryPoint | null>(null);
+  const [presetStation, setPresetStation] = useState<StoryPoint | null>(null);
+
+  // shared link: /?station=<id>#map opens that station's card
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('station');
+    if (!id || !points.length) return;
+    const st = points.find(p => p.id === id);
+    if (st) { setActivePoint(st); setStationCard(st); }
+    history.replaceState(null, '', window.location.pathname + window.location.hash);
+  }, [points]);
 
   useEffect(() => {
     fetchStations();
@@ -306,7 +332,16 @@ function App() {
               statusGeoJSON={statusGeoJSON}
               activeSegment={activeSegment}               onSegmentClick={selectSegment}
               canEdit={useDb && editor} onEditProject={p => setEditingProject(p)} onDeleteProject={handleDeleteProject}
+              weekendIds={weekendIds} weekendStations={weekendStations} weekendLabel={weekend.label}
+              onOpenStation={st => { selectStation(st); setStationCard(st); }}
             />
+            {stationCard && (
+              <StationCard station={stationCard} arrangements={byStation[stationCard.title] ?? []}
+                weekendIds={weekendIds} weekendLabel={weekend.label} onClose={() => setStationCard(null)}
+                onSelectProject={p => { setStationCard(null); openProject(p); }}
+                canEdit={useDb && editor}
+                onAddArrangement={st => requireEditor(() => { setPresetStation(st); setShowAddProject(true); })} />
+            )}
             {view === 'map' && (
               <button onClick={() => setView('dashboard')}
                 className="hidden md:flex absolute top-3 left-14 z-[1000] bg-white rounded-lg shadow-md px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 items-center gap-1">

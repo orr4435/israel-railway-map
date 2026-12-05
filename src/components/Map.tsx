@@ -81,28 +81,39 @@ function makeTrafficIcon(status: TrafficStatus, isActive: boolean): L.DivIcon {
   });
 }
 
-// Legend in the map corner; each row also toggles that status on the map
-function TrafficLegend({ counts, visible, onToggle }: {
+// One legend along the bottom of the map: station colours, then traffic statuses with counts (click to hide/show)
+function MapLegend({ counts, visible, onToggle, showTraffic, showStations }: {
   counts: Record<TrafficStatus, number>; visible: Record<TrafficStatus, boolean>; onToggle: (s: TrafficStatus) => void;
+  showTraffic: boolean; showStations: boolean;
 }) {
+  if (!showTraffic && !showStations) return null;
   return (
-    <div className="absolute top-[88px] left-3 bg-white/95 rounded-xl shadow-lg z-[1000] px-3 py-2 text-right" dir="rtl" style={{ minWidth: 190 }}
+    <div className="absolute bottom-3 left-3 right-3 md:right-auto md:max-w-[calc(100%-1.5rem)] bg-white/95 rounded-xl shadow-lg z-[1000] px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs" dir="rtl"
       onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-      <p className="text-[11px] font-bold text-gray-500 mb-1.5">🚦 הסדרי תנועה</p>
-      {TRAFFIC_STATUS_ORDER.map(s => {
-        const st = TRAFFIC_STATUS[s], on = visible[s];
-        return (
-          <button key={s} type="button" onClick={() => onToggle(s)} title={on ? 'הסתר במפה' : 'הצג במפה'}
-            className={`w-full flex items-center gap-2 py-0.5 text-xs transition-opacity ${on ? '' : 'opacity-35'}`}>
-            <span style={{ width: 13, height: 13, borderRadius: '50%', background: st.color, border: '2px solid #fff',
-              boxShadow: '0 0 0 1.5px #1f2937', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              color: '#422006', fontSize: 9, fontWeight: 900, flexShrink: 0 }}>{s === 'no_end' ? '!' : ''}</span>
-            <span className="font-medium text-gray-700 whitespace-nowrap">{st.label}</span>
-            <span className="text-gray-400 text-[11px] truncate">{st.legend}</span>
-            <span className="mr-auto text-gray-500 font-semibold pr-2">{counts[s]}</span>
-          </button>
-        );
-      })}
+      {showStations && (
+        <>
+          <span className="font-bold text-gray-700">תחנות</span>
+          {Object.entries(STATUS_COLORS).map(([k, st]) => (
+            <span key={k} className="flex items-center gap-1 text-gray-600"><span className="w-2.5 h-2.5 rounded-full" style={{ background: st.color }} />{st.label}</span>
+          ))}
+        </>
+      )}
+      {showStations && showTraffic && <span className="w-px h-4 bg-gray-200" />}
+      {showTraffic && (
+        <>
+          <span className="font-bold text-gray-700">הסדרי תנועה</span>
+          {TRAFFIC_STATUS_ORDER.filter(s => counts[s] > 0 || s !== 'upcoming').map(s => {
+            const st = TRAFFIC_STATUS[s], on = visible[s];
+            return (
+              <button key={s} type="button" onClick={() => onToggle(s)} title={on ? 'הסתר במפה' : 'הצג במפה'}
+                className={`flex items-center gap-1 text-gray-700 ${on ? '' : 'opacity-35 line-through'}`}>
+                <span className="w-2.5 h-2.5 rounded-full inline-flex items-center justify-center text-[8px] font-black text-yellow-900" style={{ background: st.color, boxShadow: '0 0 0 1px #1f2937' }}>{s === 'no_end' ? '!' : ''}</span>
+                {s === 'no_end' ? 'חסר תאריך' : st.label} <b className="tabular-nums">{counts[s]}</b>
+              </button>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }
@@ -137,120 +148,105 @@ function segmentPopupHTML(p: any): string {
 }
 
 // ── Layer-control panel ───────────────────────────────────────────────────────
-interface LayerState { railLines: boolean; projects: boolean }
+interface LayerState { railLines: boolean; stations: boolean; projects: boolean }
 interface StatusVisibility { [status: string]: boolean }
 
+function FilterGroup({ title, on, total, children }: { title: string; on: number; total: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border-t border-gray-100 first:border-t-0">
+      <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex items-center gap-1.5 py-1.5 text-sm text-gray-700 hover:text-gray-900">
+        <span className="text-[10px] text-gray-400 w-3">{open ? '▼' : '◀'}</span>
+        <span className="font-medium">{title}</span>
+        <span className="mr-auto text-[11px] text-gray-400">{on} מתוך {total}</span>
+      </button>
+      {open && <div className="pr-4 pb-2">{children}</div>}
+    </div>
+  );
+}
+
 function LayerControlPanel({
-  layers, onToggle,
+  layers, onToggle, counts,
   statusVis, onToggleStatus, statusCounts,
-  projectCount,
   blockageTitles, blockageVis, onToggleBlockage,
-  onToggleAll, allOff,
+  onShowAll, onClear, onlyWeekend, onOnlyWeekend, weekendLabel,
 }: {
   layers: LayerState; onToggle: (k: keyof LayerState) => void;
-  statusVis: StatusVisibility; onToggleStatus: (s: string) => void;
-  statusCounts: Record<string, number>;
-  projectCount: number;
+  counts: { rails: number; stations: number; projects: number };
+  statusVis: StatusVisibility; onToggleStatus: (s: string) => void; statusCounts: Record<string, number>;
   blockageTitles: string[]; blockageVis: Record<string, boolean>; onToggleBlockage: (t: string) => void;
-  onToggleAll: () => void; allOff: boolean;
+  onShowAll: () => void; onClear: () => void;
+  onlyWeekend: boolean; onOnlyWeekend: () => void; weekendLabel?: string;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
   const BLOCKAGE_COLOR = '#d97706';
-
-  const base: { key: keyof LayerState; label: string; color: string; isLine?: boolean }[] = [
-    { key: 'railLines', label: 'מסילות',                             color: '#3730a3', isLine: true },
-    { key: 'projects',  label: `הסדרי תנועה וחסמים (${projectCount})`, color: '#16a34a' },
+  const line = (color: string) => <span style={{ display: 'inline-block', width: 14, height: 3, background: color, borderRadius: 2 }} />;
+  const dot = (color: string) => <span style={{ display: 'inline-block', width: 10, height: 10, background: color, borderRadius: '50%' }} />;
+  const segKeys = Object.keys(SEGMENT_STATUS_COLORS), stnKeys = Object.keys(STATUS_COLORS);
+  const segOn = segKeys.filter(k => statusVis[k] ?? true).length;
+  const stnOn = stnKeys.filter(k => statusVis[`stn_${k}`] ?? true).length;
+  const blkOn = blockageTitles.filter(t => blockageVis[t] ?? true).length;
+  const base: { key: keyof LayerState; label: string; count: number }[] = [
+    { key: 'railLines', label: 'מסילות', count: counts.rails },
+    { key: 'stations', label: 'תחנות', count: counts.stations },
+    { key: 'projects', label: 'הסדרי תנועה וחסמים', count: counts.projects },
   ];
 
-  const dot = (color: string, isLine?: boolean) =>
-    isLine
-      ? <span style={{ display:'inline-block', width:14, height:3, background:color, borderRadius:2 }} />
-      : <span style={{ display:'inline-block', width:11, height:11, background:color, borderRadius:'50%' }} />;
-
-  const barrierDot = (size = 11) => (
-    <span style={{
-      display:'inline-block', width:size, height:size, borderRadius:2,
-      background:`repeating-linear-gradient(-45deg,${BLOCKAGE_COLOR},${BLOCKAGE_COLOR} 2px,#fff 2px,#fff 4px)`,
-      border:`1.5px solid ${BLOCKAGE_COLOR}`, flexShrink:0,
-    }} />
-  );
-
   return (
-    <div className="absolute top-4 right-4 bg-white rounded-xl shadow-lg z-[1000] overflow-hidden text-right" dir="rtl" style={{ minWidth:230 }}>
-      {/* header + toggle-all */}
-      <div className="flex items-center justify-between px-3 pt-2.5 pb-1.5 border-b border-gray-100">
-        <button onClick={() => setOpen(o => !o)}
-          className="text-[11px] font-bold text-gray-400 uppercase tracking-widest hover:text-gray-600">
-          {open ? '▲ שכבות' : '▼ שכבות'}
-        </button>
-        <button onClick={onToggleAll}
-          className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-colors ${
-            allOff
-              ? 'bg-blue-50 text-blue-600 hover:bg-blue-100'
-              : 'bg-red-50 text-red-600 hover:bg-red-100'}`}>
-          {allOff ? 'הפעל הכל' : 'כבה הכל'}
-        </button>
-      </div>
-
+    <div className="absolute top-3 right-3 bg-white rounded-xl shadow-lg z-[1000] text-right w-[250px] max-h-[calc(100%-5rem)] overflow-y-auto" dir="rtl"
+      onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
+      <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between px-3 py-2 font-bold text-sm text-gray-800">
+        <span>☰ שכבות</span><span className="text-[10px] text-gray-400">{open ? '▲' : '▼'}</span>
+      </button>
       {open && (
-        <>
-          {/* base layers */}
-          <div className="px-3 pt-2 pb-2">
-            {base.map(({ key, label, color, isLine }) => (
-              <label key={key} className="flex items-center gap-2 mb-1.5 cursor-pointer select-none">
-                <input type="checkbox" checked={layers[key]} onChange={() => onToggle(key)} className="w-3.5 h-3.5 accent-blue-600" />
-                <span className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
-                  {dot(color, isLine)} {label}
-                </span>
+        <div className="px-3 pb-3">
+          <p className="text-[11px] font-semibold text-gray-400 mb-1">בסיס</p>
+          {base.map(b => (
+            <label key={b.key} className="flex items-center gap-2 py-1 border-b border-gray-50 cursor-pointer select-none text-sm">
+              <input type="checkbox" checked={layers[b.key]} onChange={() => onToggle(b.key)} className="w-3.5 h-3.5 accent-blue-600" />
+              <span className="text-gray-700">{b.label}</span>
+              <span className="mr-auto text-[11px] text-gray-400">{b.count}</span>
+            </label>
+          ))}
+          <p className="text-[11px] font-semibold text-gray-400 mt-2">סינון</p>
+          <FilterGroup title="מסילות לפי סטטוס" on={segOn} total={segKeys.length}>
+            {Object.entries(SEGMENT_STATUS_COLORS).map(([status, st]) => (
+              <label key={status} className="flex items-center gap-2 py-0.5 cursor-pointer select-none text-[13px]">
+                <input type="checkbox" checked={statusVis[status] ?? true} onChange={() => onToggleStatus(status)} className="w-3.5 h-3.5" style={{ accentColor: st.color }} />
+                {line(st.color)}<span className="text-gray-700">{st.label}</span>
+                <span className="mr-auto text-[11px] text-gray-400">{statusCounts[status] ?? 0}</span>
               </label>
             ))}
-          </div>
-
-          {/* חסמים לפי פרויקט */}
+          </FilterGroup>
+          <FilterGroup title="תחנות לפי סטטוס" on={stnOn} total={stnKeys.length}>
+            {Object.entries(STATUS_COLORS).map(([status, st]) => (
+              <label key={status} className="flex items-center gap-2 py-0.5 cursor-pointer select-none text-[13px]">
+                <input type="checkbox" checked={statusVis[`stn_${status}`] ?? true} onChange={() => onToggleStatus(`stn_${status}`)} className="w-3.5 h-3.5" style={{ accentColor: st.color }} />
+                {dot(st.color)}<span className="text-gray-700">{st.label}</span>
+                <span className="mr-auto text-[11px] text-gray-400">{statusCounts[`stn_${status}`] ?? 0}</span>
+              </label>
+            ))}
+          </FilterGroup>
           {blockageTitles.length > 0 && (
-            <div className="border-t border-gray-100 px-3 pt-2 pb-2">
-              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">חסמים לפי פרויקט</p>
+            <FilterGroup title="חסמים לפי פרויקט" on={blkOn} total={blockageTitles.length}>
               {blockageTitles.map(title => (
-                <label key={title} className="flex items-center gap-2 mb-1 cursor-pointer select-none">
-                  <input type="checkbox" checked={blockageVis[title] ?? true}
-                    onChange={() => onToggleBlockage(title)}
-                    className="w-3.5 h-3.5" style={{ accentColor: BLOCKAGE_COLOR }} />
-                  <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: BLOCKAGE_COLOR }}>
-                    {barrierDot()} {title}
-                  </span>
+                <label key={title} className="flex items-center gap-2 py-0.5 cursor-pointer select-none text-[13px]">
+                  <input type="checkbox" checked={blockageVis[title] ?? true} onChange={() => onToggleBlockage(title)} className="w-3.5 h-3.5" style={{ accentColor: BLOCKAGE_COLOR }} />
+                  <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: `repeating-linear-gradient(-45deg,${BLOCKAGE_COLOR},${BLOCKAGE_COLOR} 2px,#fff 2px,#fff 4px)`, border: `1.5px solid ${BLOCKAGE_COLOR}` }} />
+                  <span className="text-gray-700">{title}</span>
                 </label>
               ))}
-            </div>
+            </FilterGroup>
           )}
-
-          {/* מסילות לפי סטטוס */}
-          <div className="border-t border-gray-100 px-3 pt-2 pb-2">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">מסילות לפי סטטוס</p>
-            {Object.entries(SEGMENT_STATUS_COLORS).map(([status, st]) => (
-              <label key={status} className="flex items-center gap-2 mb-1 cursor-pointer select-none">
-                <input type="checkbox" checked={statusVis[status] ?? true} onChange={() => onToggleStatus(status)} className="w-3.5 h-3.5" style={{ accentColor: st.color }} />
-                <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: st.color }}>
-                  {dot(st.color, true)} {st.label}
-                </span>
-                <span className="text-xs text-gray-400 mr-auto">{statusCounts[status] ?? 0}</span>
-              </label>
-            ))}
+          <div className="flex gap-1.5 mt-2">
+            <button type="button" onClick={onShowAll} className="flex-1 text-xs border border-gray-200 rounded-full py-1 hover:bg-gray-50">הצג הכל</button>
+            <button type="button" onClick={onClear} className="flex-1 text-xs border border-gray-200 rounded-full py-1 hover:bg-gray-50">נקה</button>
+            {weekendLabel && (
+              <button type="button" onClick={onOnlyWeekend} title={`רק מה שרלוונטי לסופ"ש ${weekendLabel}`}
+                className={`flex-1 text-xs rounded-full py-1 border ${onlyWeekend ? 'bg-[#16244a] text-white border-[#16244a]' : 'border-gray-200 hover:bg-gray-50'}`}>רק סופ"ש</button>
+            )}
           </div>
-
-          {/* תחנות לפי סטטוס */}
-          <div className="border-t border-gray-100 px-3 pt-2 pb-3">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">תחנות לפי סטטוס</p>
-            {Object.entries(STATUS_COLORS).map(([status, st]) => (
-              <label key={status} className="flex items-center gap-2 mb-1 cursor-pointer select-none">
-                <input type="checkbox" checked={statusVis[`stn_${status}`] ?? true} onChange={() => onToggleStatus(`stn_${status}`)} className="w-3.5 h-3.5" style={{ accentColor: st.color }} />
-                <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: st.color }}>
-                  {dot(st.color)} {st.label}
-                </span>
-                <span className="text-xs text-gray-400 mr-auto">{statusCounts[`stn_${status}`] ?? 0}</span>
-              </label>
-            ))}
-          </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -264,6 +260,10 @@ interface MapProps {
   canEdit?: boolean;
   onEditProject?: (p: Project) => void;
   onDeleteProject?: (p: Project) => Promise<void> | void;
+  weekendIds?: Set<string>;               // arrangements of the selected weekend
+  weekendStations?: Set<string>;          // station titles that have an arrangement that weekend
+  weekendLabel?: string;
+  onOpenStation?: (p: StoryPoint) => void; // "פתח כרטיס תחנה"
 }
 
 // Edit / delete buttons inside a project popup (editors only). Delete needs a second click.
@@ -282,10 +282,15 @@ function PopupActions({ project, onEdit, onDelete }: {
   );
 }
 
-export function Map({ points, activePoint, onMarkerClick, projects, activeProject, onProjectClick, statusGeoJSON, activeSegment, onSegmentClick, canEdit, onEditProject, onDeleteProject }: MapProps) {
+export function Map({ points, activePoint, onMarkerClick, projects: allProjects, activeProject, onProjectClick, statusGeoJSON, activeSegment, onSegmentClick, canEdit, onEditProject, onDeleteProject,
+  weekendIds, weekendStations, weekendLabel, onOpenStation }: MapProps) {
   const center = { lat: 31.8, lng: 34.9 };
 
-  const [layers, setLayers] = useState<LayerState>({ railLines: true, projects: true });
+  const [layers, setLayers] = useState<LayerState>({ railLines: true, stations: true, projects: true });
+  const [onlyWeekend, setOnlyWeekend] = useState(false);
+  // "רק סופ"ש": only the weekend's arrangements, and only stations that have one
+  const projects = useMemo(() => (onlyWeekend && weekendIds ? allProjects.filter(p => weekendIds.has(p.id)) : allProjects),
+    [allProjects, onlyWeekend, weekendIds]);
 
   const [statusVis, setStatusVis] = useState<StatusVisibility>(() => ({
     ...Object.fromEntries(Object.keys(SEGMENT_STATUS_COLORS).map(s => [s, true])),
@@ -349,20 +354,12 @@ export function Map({ points, activePoint, onMarkerClick, projects, activeProjec
   const toggleStatus       = (s: string)           => setStatusVis(p => ({ ...p, [s]: !p[s] }));
   const toggleBlockage     = (t: string)           => setBlockageVis(p => ({ ...p, [t]: !p[t] }));
 
-  const allOff = !Object.values(layers).some(v => v) &&
-                 !Object.values(statusVis).some(v => v) &&
-                 !Object.values(blockageVis).some(v => v);
-
-  const toggleAll = () => {
-    if (allOff) {
-      setLayers({ railLines: true, projects: true });
-      setStatusVis(prev => Object.fromEntries(Object.keys(prev).map(k => [k, true])));
-      setBlockageVis(prev => Object.fromEntries(Object.keys(prev).map(k => [k, true])));
-    } else {
-      setLayers({ railLines: false, projects: false });
-      setStatusVis(prev => Object.fromEntries(Object.keys(prev).map(k => [k, false])));
-      setBlockageVis(prev => Object.fromEntries(Object.keys(prev).map(k => [k, false])));
-    }
+  const setAll = (on: boolean) => {
+    setLayers({ railLines: on, stations: on, projects: on });
+    setStatusVis(prev => Object.fromEntries(Object.keys(prev).map(k => [k, on])));
+    setBlockageVis(prev => Object.fromEntries(Object.keys(prev).map(k => [k, on])));
+    setTrafficVis({ upcoming: on, active: on, ended: on, no_end: on });
+    if (on) setOnlyWeekend(false);
   };
 
   // ── GeoJSON style functions ──────────────────────────────────────────────────
@@ -405,8 +402,10 @@ export function Map({ points, activePoint, onMarkerClick, projects, activeProjec
     ?? activePoint?.location;
 
   const visiblePoints = useMemo(
-    () => points.filter(p => statusVis[`stn_${p.status}`] ?? false),
-    [points, statusVis]
+    () => layers.stations
+      ? points.filter(p => (statusVis[`stn_${p.status}`] ?? false) && (!onlyWeekend || !weekendStations || weekendStations.has(p.title)))
+      : [],
+    [points, statusVis, layers.stations, onlyWeekend, weekendStations]
   );
 
   return (
@@ -424,7 +423,7 @@ export function Map({ points, activePoint, onMarkerClick, projects, activeProjec
 
       {/* הדגשת מסילה פעילה */}
       {activeFeatureCollection && layers.railLines && (
-        <LeafletGeoJSON key={`highlight-${activeSegment?.id}`} data={activeFeatureCollection} style={highlightStyle} />
+        <LeafletGeoJSON key={`highlight-${activeSegment?.id}`} data={activeFeatureCollection as any} style={highlightStyle} />
       )}
 
       {/* תחנות — polyline geometry (if drawn) */}
@@ -449,11 +448,20 @@ export function Map({ points, activePoint, onMarkerClick, projects, activeProjec
             icon={makeCircleIcon(st.color, active ? 18 : 12, active)}
             eventHandlers={{ click: () => onMarkerClick(point) }}>
             <Popup>
-              <div dir="rtl">
-                <strong className="text-base">{point.title}</strong>
-                <p className="text-sm mt-0.5" style={{ color: st.color }}>{st.label}</p>
-                {point.geometry?.type === 'LineString' && (
-                  <p className="text-xs text-gray-400 mt-1">קו · {point.geometry.coordinates.length} נקודות</p>
+              <div dir="rtl" style={{ minWidth: 180, fontFamily: 'inherit' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <strong style={{ fontSize: 14 }}>{point.title}</strong>
+                  <span style={{ background: st.color + '1f', color: st.color, borderRadius: 999, padding: '1px 8px', fontSize: 11, fontWeight: 700 }}>{st.label}</span>
+                </div>
+                {weekendStations && (
+                  <p style={{ fontSize: 12, color: weekendStations.has(point.title) ? '#b45309' : '#6b7280', margin: '4px 0 0' }}>
+                    {weekendStations.has(point.title) ? `🚧 יש הסדר תנועה בסופ"ש ${weekendLabel ?? ''}` : 'אין הסדר תנועה בסופ"ש'}
+                  </p>
+                )}
+                {onOpenStation && (
+                  <button onClick={() => onOpenStation(point)} style={{ marginTop: 6, fontSize: 12, color: '#1d4ed8', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+                    פתח כרטיס תחנה ←
+                  </button>
                 )}
               </div>
             </Popup>
@@ -561,20 +569,18 @@ export function Map({ points, activePoint, onMarkerClick, projects, activeProjec
         );
       })}
 
-      {layers.projects && (
-        <TrafficLegend counts={trafficCounts} visible={trafficVis}
-          onToggle={st => setTrafficVis(v => ({ ...v, [st]: !v[st] }))} />
-      )}
+      <MapLegend counts={trafficCounts} visible={trafficVis} showTraffic={layers.projects} showStations={layers.stations}
+        onToggle={st => setTrafficVis(v => ({ ...v, [st]: !v[st] }))} />
 
       {zoomImage && <ImageLightbox src={zoomImage.src} title={zoomImage.title} onClose={() => setZoomImage(null)} />}
 
       <LayerControlPanel
-        layers={layers}             onToggle={toggleLayer}
-        statusVis={statusVis}       onToggleStatus={toggleStatus}
-        statusCounts={segmentCounts}
-        projectCount={projects.length}
+        layers={layers} onToggle={toggleLayer}
+        counts={{ rails: statusGeoJSON?.features?.length ?? 0, stations: points.length, projects: allProjects.length }}
+        statusVis={statusVis} onToggleStatus={toggleStatus} statusCounts={segmentCounts}
         blockageTitles={blockageTitles} blockageVis={blockageVis} onToggleBlockage={toggleBlockage}
-        onToggleAll={toggleAll}     allOff={allOff}
+        onShowAll={() => setAll(true)} onClear={() => setAll(false)}
+        onlyWeekend={onlyWeekend} onOnlyWeekend={() => setOnlyWeekend(o => !o)} weekendLabel={weekendIds ? weekendLabel : undefined}
       />
     </MapContainer>
   );
