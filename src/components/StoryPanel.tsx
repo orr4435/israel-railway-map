@@ -14,9 +14,10 @@ interface Props {
   canEdit?: boolean;
   onEditProject?: (p: Project) => void;
   onDeleteProject?: (p: Project) => Promise<void> | void;
+  tab?: Tab;                    // controlled from the side navigation; hides the tab bar
 }
 
-type Tab = 'stations' | 'rail' | 'projects' | 'dashboard';
+export type Tab = 'stations' | 'rail' | 'projects' | 'dashboard';
 
 const PAGE_RAIL = 10;
 const PAGE_STN  = 15;
@@ -46,8 +47,9 @@ function Pagination({ page, total, perPage, onPage }: {
   );
 }
 
-export function StoryPanel({ points, activePoint, onPointSelect, projects, activeProject, onProjectSelect, segments, activeSegment, onSegmentSelect, isExpanded, canEdit, onEditProject, onDeleteProject }: Props) {
-  const [tab,      setTab]      = useState<Tab>('stations');
+export function StoryPanel({ points, activePoint, onPointSelect, projects, activeProject, onProjectSelect, segments, activeSegment, onSegmentSelect, isExpanded, canEdit, onEditProject, onDeleteProject, tab: tabProp }: Props) {
+  const [tabState, setTab]      = useState<Tab>('stations');
+  const tab = tabProp ?? tabState;
   const [railPage, setRailPage] = useState(1);
   const [stnPage,  setStnPage]  = useState(1);
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
@@ -86,7 +88,7 @@ export function StoryPanel({ points, activePoint, onPointSelect, projects, activ
   return (
     <div className="flex flex-col h-full bg-white" dir="rtl">
       {/* ── Tab bar ── */}
-      <div className="flex border-b border-gray-200 shrink-0">
+      {!tabProp && <div className="flex border-b border-gray-200 shrink-0">
         {tabs.map(t => {
           const ac = accentMap[t.accent];
           const active = tab === t.key;
@@ -104,7 +106,7 @@ export function StoryPanel({ points, activePoint, onPointSelect, projects, activ
             </button>
           );
         })}
-      </div>
+      </div>}
 
       {/* ── תחנות ── */}
       {tab === 'stations' && (

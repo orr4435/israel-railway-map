@@ -72,6 +72,27 @@ export interface Project {
 
   image?: string;
   notes?: string;
+
+  extra?: ProjectExtra;           // stored in the jsonb column "extra" (supabase/setup_weekend.sql)
+}
+
+/** Fields added with the unified project form. Stored together in projects.extra. */
+export interface ProjectExtra {
+  kind?: 'זמני' | 'קבוע';         // traffic arrangement kind
+  handlingStatus?: string;        // סטטוס טיפול: בתכנון / בביצוע / ממתין לאישור / בוטל …
+  projectManager?: string;        // מנה"פ / אחראי
+  stations?: string[];            // linked station names
+  weekendId?: string;             // assigned weekend (Thursday yyyy-mm-dd)
+  requestNumbers?: string;        // מספרי בקשה
+  stage?: string;                 // station / rail: stage
+  budget?: string;                // station: budget
+  fundingSource?: string;         // station: funding source
+  planningStage?: string;         // rail: planning stage
+  lengthKm?: string;              // rail: length
+  nextStep?: string;              // blockage: next step
+  dueDate?: string;               // blockage: due date
+  description?: string;           // other: free text
+  files?: { name: string; url: string }[];
 }
 
 // ── RailSegment (מסילות — from status.geojson) ───────────────────────────────

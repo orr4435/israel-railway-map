@@ -1,5 +1,5 @@
 import { createClient, type Session } from '@supabase/supabase-js';
-import { Project, StoryPoint, ProjectType, GeoGeometry } from '../types';
+import { Project, StoryPoint, ProjectType, GeoGeometry, ProjectExtra } from '../types';
 
 // ── Supabase client (publishable key: safe in the browser, access is enforced by RLS) ──
 // Defaults point at the production project (rail2). VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY override them;
@@ -64,7 +64,29 @@ export function rowToProject(r: Row): Project {
     blockageStatus:         s(r.blockage_status),
     image:                  s(r.image),
     notes:                  s(r.notes),
+    extra:                  (r.extra as ProjectExtra | null) ?? undefined,
   };
+}
+
+/** True once the "extra" column exists (supabase/setup_weekend.sql). Checked on load; until then extra fields are not sent. */
+export let hasExtraColumn = false;
+export async function probeSchema(): Promise<{ extra: boolean; weekendFiles: boolean }> {
+  if (!supabase) return { extra: false, weekendFiles: false };
+  const [a, b] = await Promise.all([
+    supabase.from('projects').select('extra').limit(1),
+    supabase.from('weekend_files').select('weekend_id').limit(1),
+  ]);
+  hasExtraColumn = !a.error;
+  return { extra: !a.error, weekendFiles: !b.error };
+}
+
+function cleanExtra(e?: ProjectExtra): ProjectExtra {
+  const out: Record<string, unknown> = {};
+  Object.entries(e ?? {}).forEach(([k, v]) => {
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) return;
+    out[k] = typeof v === 'string' ? v.trim() : v;
+  });
+  return out as ProjectExtra;
 }
 
 function projectToRow(p: Omit<Project, 'id'>): Row {
@@ -96,6 +118,7 @@ function projectToRow(p: Omit<Project, 'id'>): Row {
     blockage_status:          n(p.blockageStatus),
     image:                    n(p.image),
     notes:                    n(p.notes),
+    ...(hasExtraColumn ? { extra: cleanExtra(p.extra) } : {}),
   };
 }
 
@@ -240,4 +263,44 @@ export async function removeEditor(email: string): Promise<void> {
 export async function changeMyPassword(password: string): Promise<void> {
   const { error } = await client().auth.updateUser({ password });
   if (error) throw new Error(error.message);
+}
+
+// ── Weekend data files and uploads (supabase/setup_weekend.sql) ────────────────
+export interface WeekendFileRow {
+  weekend_id: string; file_name: string; file_path: string | null;
+  data: unknown; uploaded_by: string | null; uploaded_at: string;
+}
+
+export async function loadWeekendFiles(): Promise<WeekendFileRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('weekend_files').select('*');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as WeekendFileRow[];
+}
+
+export async function saveWeekendFile(row: Omit<WeekendFileRow, 'uploaded_at'>): Promise<WeekendFileRow> {
+  const { data, error } = await client().from('weekend_files')
+    .upsert({ ...row, uploaded_at: new Date().toISOString() }).select().single();
+  if (error) throw explain(error.message);
+  return data as WeekendFileRow;
+}
+
+export async function deleteWeekendFile(weekendId: string): Promise<void> {
+  const { error } = await client().from('weekend_files').delete().eq('weekend_id', weekendId);
+  if (error) throw explain(error.message);
+}
+
+const BUCKET = 'project-files';
+
+/** Uploads a file to the public bucket and returns its path and public URL. */
+export async function uploadFile(folder: string, file: File): Promise<{ path: string; url: string }> {
+  const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : '';
+  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
+  const { error } = await client().storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (error) throw explain(error.message);
+  return { path, url: client().storage.from(BUCKET).getPublicUrl(path).data.publicUrl };
+}
+
+export function fileUrl(path: string): string {
+  return client().storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
