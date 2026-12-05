@@ -17,6 +17,8 @@ import { TrafficView } from './components/TrafficView';
 import { StationCard } from './components/StationCard';
 import { MobileStations, MobileSummary, useIsMobile } from './components/mobile/MobileScreens';
 import { printWeekendSummary } from './lib/printSummary';
+import { Jimmy, TourBubble } from './components/Jimmy';
+import { TOUR, JimmyData, Action } from './lib/jimmy';
 import { currentWeekend, weekendFromId, weekendOptions } from './lib/weekend';
 import { useWeekendFiles } from './lib/useWeekendFiles';
 import { buildWeekendRows, attentionItems } from './lib/weekendModel';
@@ -113,6 +115,14 @@ function App() {
   }, [resolvedProjects, points]);
   const weekendStations = useMemo(() => new Set(Object.entries(byStation).filter(([, ps]) => ps.some(p => weekendIds.has(p.id))).map(([n]) => n)), [byStation, weekendIds]);
   const [stationCard, setStationCard] = useState<StoryPoint | null>(null);
+
+  // ── ג'ימי ─────────────────────────────────────────────────────────────────
+  const [jimmyOpen, setJimmyOpen] = useState(false);
+  const [marked, setMarked] = useState<Set<string>>(new Set());
+  const [tourIndex, setTourIndex] = useState<number | null>(null);
+  const jimmyData: JimmyData = useMemo(() => ({
+    weekend, rows: weekendRows, attention, summary: weekendFile?.data, arrangements: resolvedProjects, now,
+  }), [weekend, weekendRows, attention, weekendFile, resolvedProjects, now]);
   const [presetStation, setPresetStation] = useState<StoryPoint | null>(null);
 
   // shared link: /?station=<id>#map opens that station's card
@@ -266,6 +276,24 @@ function App() {
     else { selectProject(h.item); setView('traffic'); }
   };
 
+  const goDashboard = (section?: string) => {
+    setViewState('dashboard');
+    if (window.location.hash !== '#dashboard') history.replaceState(null, '', '#dashboard');
+    setScrollTarget(section ? `${section}-${Date.now()}` : null);
+  };
+  const onJimmyAction = (a: Action) => {
+    if (a.kind === 'dashboard') goDashboard(a.section);
+    else if (a.kind === 'traffic') setView('traffic');
+    else if (a.kind === 'map') { setView('map'); if (isMobile) setJimmyOpen(false); }
+    else if (a.kind === 'mark') { setMarked(new Set(a.ids)); setTourIndex(null); goDashboard('timeline'); if (isMobile) setJimmyOpen(false); }
+  };
+  const onTour = (i: number | null) => {
+    setTourIndex(i); setMarked(new Set());
+    if (i !== null && view !== 'dashboard') goDashboard();
+    if (i !== null && isMobile) setJimmyOpen(false);
+  };
+  const closeJimmy = () => { setJimmyOpen(false); setMarked(new Set()); setTourIndex(null); };
+
   const isList = LIST_VIEWS.includes(view);
   const showMap = isList || view === 'map';
   const panelTab = view === 'traffic' ? 'projects' : view === 'rail' ? 'rail' : 'stations';
@@ -281,6 +309,7 @@ function App() {
         userEmail={userEmail} roleLabel={role === 'superadmin' ? 'מנהל על' : role ? 'עורך' : 'צפייה בלבד'} isSuperadmin={role === 'superadmin'}
         onLogin={() => setLogin({})} onLogout={() => db.signOut()} onEditors={() => setShowEditors(true)}
         onRefresh={() => { fetchFromDb(); weekendData.reload(); }} syncing={syncStatus === 'loading'}
+        onJimmy={() => (jimmyOpen ? closeJimmy() : setJimmyOpen(true))} jimmyOpen={jimmyOpen} jimmyCount={attention.length}
       />
 
       {error && (
@@ -289,7 +318,7 @@ function App() {
         </div>
       )}
 
-      <div className="flex-1 flex overflow-hidden min-h-0">
+      <div className="relative flex-1 flex overflow-hidden min-h-0">
         <SideNav view={view} onView={setView} badge={attention.length} collapsed={navCollapsed} />
 
         {isMobile && view === 'summary' && (
@@ -305,7 +334,7 @@ function App() {
         )}
 
         {(view === 'dashboard' || (view === 'summary' && !isMobile)) && (
-          <main className="flex-1 min-w-0">
+          <main className={`flex-1 min-w-0 transition-[padding] ${jimmyOpen ? 'md:pl-[440px]' : ''}`}>
             <DashboardView
               points={points} weekend={weekend} file={weekendFile} rows={weekendRows} attention={attention} now={now}
               canEdit={useDb && editor} shared={weekendData.shared}
@@ -313,6 +342,7 @@ function App() {
               requireEditor={requireEditor} onOpenMap={() => setView('map')} onSelectProject={openProject}
               scrollTarget={scrollTarget}
               onPdf={() => printWeekendSummary(weekend, weekendRows, attention, weekendFile?.data)}
+              marked={marked} highlightCard={tourIndex !== null ? TOUR[tourIndex].card : null}
             />
           </main>
         )}
@@ -365,7 +395,17 @@ function App() {
             )}
           </div>
         )}
+
+        <Jimmy open={jimmyOpen} onClose={closeJimmy} data={jimmyData} onAction={onJimmyAction} tourIndex={tourIndex} onTour={onTour} />
       </div>
+
+      {tourIndex !== null && view === 'dashboard' && <TourBubble index={tourIndex} data={jimmyData} onTour={onTour} />}
+      {!jimmyOpen && (
+        <button onClick={() => setJimmyOpen(true)}
+          className="md:hidden fixed left-3 bottom-[72px] z-[1200] bg-violet-600 text-white rounded-full shadow-xl px-4 py-2.5 font-semibold text-sm flex items-center gap-1">
+          ✦ ג'ימי{attention.length ? <span className="bg-red-500 text-[10px] rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">{attention.length}</span> : null}
+        </button>
+      )}
 
       <MobileNav view={view} onView={setView} badge={attention.length} />
 

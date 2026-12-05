@@ -125,13 +125,13 @@ export function DashboardView(p: DashboardProps) {
   const pct = (v: number) => (total ? `${Math.round((v / total) * 100)}%` : '');
 
   return (
-    <div className="h-full overflow-y-auto bg-[#f1f4f9]" dir="rtl">
+    <div className={`h-full overflow-y-auto bg-[#f1f4f9] ${p.highlightCard || p.marked?.size ? 'jimmy-focus' : ''}`} dir="rtl">
       <div className="max-w-[1500px] mx-auto p-3 sm:p-5 space-y-4">
         <DataFiles weekend={p.weekend} file={p.file} canEdit={p.canEdit} shared={p.shared}
           onUpload={p.onUpload} onRemove={p.onRemove} requireEditor={p.requireEditor} highlight={hl(10)} />
 
         {/* (1) weekend KPIs */}
-        <div id="kpis" data-card={1} className={`grid grid-cols-2 lg:grid-cols-5 gap-3 rounded-2xl ${hl(1) ? 'ring-4 ring-violet-300' : ''}`}>
+        <div id="kpis" data-card={1} className={`grid grid-cols-2 lg:grid-cols-5 gap-3 rounded-2xl transition-all ${hl(1) ? 'is-hl ring-4 ring-violet-300' : ''}`}>
           <Kpi value={counts.active} tone="good" label="הסדרי תנועה פעילים"
             sub={`מתוך ${liveRows.length}${counts.no_end ? ` · ${counts.no_end} חסר תאריך` : ''}`} />
           <Kpi value={t?.jobs ?? '—'} label='עבודות בסופ"ש' sub={t ? `${t.depts} מנהלות` : 'אין קובץ נתונים'} />
@@ -181,7 +181,7 @@ export function DashboardView(p: DashboardProps) {
         </div>
 
         {/* (5) timeline */}
-        <Card n={5} id="timeline" title={`הסדרי תנועה - ציר זמן סופ"ש ${p.weekend.workLabel}`} right={<TimelineLegend />} highlight={hl(5)}
+        <Card n={5} id="timeline" title={`הסדרי תנועה - ציר זמן סופ"ש ${p.weekend.workLabel}`} right={<TimelineLegend />} highlight={hl(5) || !!p.marked?.size}
           tag={p.marked?.size ? 'מסומן לפי ג\'ימי' : undefined}>
           <div><Timeline rows={p.rows} weekend={p.weekend} now={p.now} onSelect={p.onSelectProject} marked={p.marked} /></div>
         </Card>

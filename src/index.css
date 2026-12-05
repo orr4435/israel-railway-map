@@ -21,3 +21,6 @@
   animation: marker-pulse-ring 1.4s ease-out infinite;
   pointer-events: none;
 }
+/* Jimmy: while a card is highlighted, the rest of the dashboard is dimmed */
+[data-card] { transition: opacity .3s; }
+.jimmy-focus [data-card]:not(.is-hl) { opacity: .35; }

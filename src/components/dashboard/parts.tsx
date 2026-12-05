@@ -7,7 +7,7 @@ export function Card({ n, title, sub, tag, right, children, className = '', id, 
 }) {
   return (
     <section id={id} data-card={n}
-      className={`relative bg-white rounded-2xl border shadow-sm p-4 sm:p-5 scroll-mt-4 transition-shadow ${highlight ? 'border-violet-400 ring-4 ring-violet-200 z-[5]' : 'border-gray-200'} ${className}`}>
+      className={`relative bg-white rounded-2xl border shadow-sm p-4 sm:p-5 scroll-mt-4 transition-all ${highlight ? 'is-hl border-violet-500 ring-4 ring-violet-200 z-[5]' : 'border-gray-200'} ${className}`}>
       {tag && <span className="absolute -top-2.5 left-4 bg-violet-600 text-white text-[10px] font-bold rounded-full px-2 py-0.5">{tag}</span>}
       <header className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
