@@ -1,5 +1,5 @@
 import { Weekend } from './weekend';
-import { WeekendSummary, totals, coverageOf } from './weekendData';
+import { WeekendSummary, totals, isCovered, coverageNote, deptStats } from './weekendData';
 import { WeekendRow, AttentionItem, ROW_STATUS, countBy, ROW_STATUS_ORDER } from './weekendModel';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -32,12 +32,14 @@ export function printWeekendSummary(w: Weekend, rows: WeekendRow[], attention: A
   ${kpi(counts.active, 'הסדרי תנועה פעילים')}
   ${kpi(t?.jobs ?? '—', 'עבודות בסופ"ש')}
   ${kpi(s?.kpis.captures?.value ?? '—', 'תפיסות')}
-  ${kpi(t?.coverage != null ? `${t.coverage}%` : '—', 'כיסוי משאבים')}
+  ${kpi(t?.coverage != null ? `${t.coverage}%` : '—', 'כיסוי דרישות')}
 </div>
-${s?.resources.length ? `<h2>משאבים - דרישה מול בפועל</h2><table><tr><th>סוג משאב</th><th>דרישה</th><th>בפועל</th><th>פער</th><th>כיסוי</th></tr>
-${s.resources.map(r => { const g = r.demand != null && r.actual != null ? r.actual - r.demand : null; const c = coverageOf(r);
-  return `<tr><td>${esc(r.name)}</td><td>${r.demand ?? '-'}</td><td>${r.actual ?? '-'}</td><td class="${g == null ? '' : g < 0 ? 'neg' : 'pos'}">${g == null ? '-' : g > 0 ? `+${g}` : g}</td><td>${c == null ? '-' : `${c}%`}</td></tr>`; }).join('')}
+${s?.resources.length ? `<h2>${esc(s.resourcesTitle ?? 'משאבים')} - דרישה מול בפועל</h2><table><tr><th>סוג משאב</th><th>דרישה</th><th>בפועל</th><th>כיסוי</th></tr>
+${s.resources.map(r => `<tr><td>${esc(r.name)}</td><td>${r.demand ?? '-'}</td><td>${r.actual ?? '-'}</td><td class="${isCovered(r) ? 'pos' : 'neg'}">${isCovered(r) ? `✓ מלא ${esc(coverageNote(r))}` : esc(r.coverage ?? '')}</td></tr>`).join('')}
 </table>` : ''}
+${(s?.extraResources ?? []).map(g => `<h2>${esc(g.title)}</h2><table><tr><th>סוג משאב</th><th>בפועל</th></tr>${g.rows.map(r => `<tr><td>${esc(r.name)}</td><td>${r.actual ?? '-'}</td></tr>`).join('')}</table>`).join('')}
+${s && deptStats(s).length ? `<h2>עבודות לפי מנהלת / אגף${s.period ? ` (${esc(s.period)})` : ''}</h2><table><tr><th>מנהלת / אגף</th><th>עבודות</th></tr>
+${deptStats(s).map(d => `<tr><td><b>${esc(d.dept)}</b>${d.subs.map(x => `<br>&nbsp;&nbsp;└ ${esc(x.name)} - ${x.count}`).join('')}</td><td>${d.total}</td></tr>`).join('')}</table>` : ''}
 <h2>הסדרי תנועה (${rows.length})</h2>
 <p>${ROW_STATUS_ORDER.filter(st => counts[st]).map(st => `<span class="dot" style="background:${ROW_STATUS[st].color}"></span>${ROW_STATUS[st].label} ${counts[st]}`).join(' &nbsp; ')}</p>
 <table><tr><th>מיקום</th><th>הסדר</th><th>סוג</th><th>סטטוס</th></tr>

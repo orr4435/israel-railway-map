@@ -93,6 +93,7 @@ export interface ProjectExtra {
   dueDate?: string;               // blockage: due date
   description?: string;           // other: free text
   files?: { name: string; url: string }[];
+  cancelled?: { at: string; by?: string; reason?: string; weekend?: string };   // "⊘ בוטל": when, who, why
 }
 
 // ── RailSegment (מסילות — from status.geojson) ───────────────────────────────

@@ -1,9 +1,10 @@
 import { Fragment, useMemo, useState } from 'react';
-import { Search, ChevronDown, ChevronUp, MapPin, Phone, Building2, StickyNote, Wrench, Clock, Target, AlertTriangle, X, Pencil, Trash2, ClipboardCheck, Landmark } from 'lucide-react';
+import { Search, ChevronDown, ChevronUp, MapPin, Phone, Building2, StickyNote, Wrench, Clock, Target, AlertTriangle, X, Pencil, Trash2, ClipboardCheck, Landmark, Ban, RotateCcw } from 'lucide-react';
+import { CancelDialog, shortDate } from './CancelDialog';
 import { Project } from '../types';
 import { toDirectImageUrl } from '../lib/image';
 import { ImageLightbox, ImageThumb } from './ImageLightbox';
-import { TRAFFIC_STATUS, TRAFFIC_STATUS_ORDER, TrafficStatus, getTrafficStatus, formatDateTime, combineDateTime, useMinuteTick } from '../lib/traffic';
+import { TRAFFIC_STATUS, TRAFFIC_STATUS_ORDER, TrafficStatus, emptyStatusCounts, getTrafficStatus, formatDateTime, combineDateTime, useMinuteTick } from '../lib/traffic';
 
 interface Props {
   arrangements: Project[];               // traffic arrangements only, locations already resolved
@@ -13,6 +14,9 @@ interface Props {
   canEdit?: boolean;                       // editors see edit and delete buttons
   onEdit?: (p: Project) => void;
   onDelete?: (p: Project) => Promise<void> | void;
+  onCancel?: (p: Project, reason: string) => Promise<void>;   // "⊘ בוטל"
+  onRestore?: (p: Project) => Promise<void>;                   // "↺ שחזר הסדר"
+  weekendLabel?: string;
 }
 
 export function StatusBadge({ status, small }: { status: TrafficStatus; small?: boolean }) {
@@ -21,6 +25,7 @@ export function StatusBadge({ status, small }: { status: TrafficStatus; small?: 
     <span className={`inline-flex items-center gap-1 rounded-full font-semibold whitespace-nowrap ${st.bg} ${st.text} ${small ? 'text-[10px] px-1.5 py-0.5' : 'text-[11px] px-2 py-0.5'}`}>
       {status === 'no_end'
         ? <AlertTriangle size={small ? 10 : 11} />
+        : status === 'cancelled' ? <Ban size={small ? 10 : 11} />
         : <span className="rounded-full" style={{ width: 7, height: 7, background: st.color }} />}
       {st.label}
     </span>
@@ -48,7 +53,9 @@ function Detail({ icon, label, children }: { icon: React.ReactNode; label: strin
   );
 }
 
-export function TrafficTab({ arrangements, activeProject, onSelect, isExpanded, canEdit, onEdit, onDelete }: Props) {
+export function TrafficTab({ arrangements, activeProject, onSelect, isExpanded, canEdit, onEdit, onDelete, onCancel, onRestore, weekendLabel }: Props) {
+  const [cancelling, setCancelling] = useState<Project | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [zoomImage, setZoomImage]   = useState<{ src: string; title: string } | null>(null);
   const [query,     setQuery]     = useState('');
@@ -61,7 +68,7 @@ export function TrafficTab({ arrangements, activeProject, onSelect, isExpanded, 
   const rows = useMemo(() => arrangements.map(p => ({ p, status: getTrafficStatus(p) })), [arrangements, tick]);
 
   const counts = useMemo(() => {
-    const c: Record<TrafficStatus, number> = { upcoming: 0, active: 0, ended: 0, no_end: 0 };
+    const c = emptyStatusCounts();
     rows.forEach(r => c[r.status]++);
     return c;
   }, [rows]);
@@ -110,13 +117,14 @@ export function TrafficTab({ arrangements, activeProject, onSelect, isExpanded, 
           )}
         </div>
         <div className="flex flex-wrap gap-1.5 items-center">
-          {TRAFFIC_STATUS_ORDER.map(s => {
+          {TRAFFIC_STATUS_ORDER.filter(s => s !== 'cancelled' || counts.cancelled > 0 || statusSet.has(s)).map(s => {
             const st = TRAFFIC_STATUS[s], on = statusSet.has(s);
             return (
               <button key={s} onClick={() => toggleStatus(s)}
                 className={`flex items-center gap-1 text-[11px] font-semibold rounded-full px-2 py-1 border transition-colors ${on ? 'text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                 style={on ? { background: st.color, borderColor: st.color } : { borderColor: st.color + '66' }}>
                 {s === 'no_end' ? <AlertTriangle size={11} style={{ color: on ? '#fff' : st.color }} />
+                  : s === 'cancelled' ? <Ban size={11} style={{ color: on ? '#fff' : '#4b5563' }} />
                                 : <span className="rounded-full" style={{ width: 7, height: 7, background: on ? '#fff' : st.color }} />}
                 {st.label} <span className="opacity-70">{counts[s]}</span>
               </button>
@@ -159,27 +167,38 @@ export function TrafficTab({ arrangements, activeProject, onSelect, isExpanded, 
                 const open = openId === p.id, active = activeProject?.id === p.id;
                 const st = TRAFFIC_STATUS[status];
                 const where = p.locationName || p.matchedStation;
+                const cancelled = status === 'cancelled';
+                const c = p.extra?.cancelled;
                 return (
                   <Fragment key={p.id}>
                     <tr onClick={() => clickRow(p)}
-                      className={`cursor-pointer border-b border-gray-100 transition-colors ${active ? '' : 'hover:bg-gray-50'}`}
+                      className={`cursor-pointer border-b border-gray-100 transition-colors ${cancelled ? 'bg-gray-50' : ''} ${active ? '' : 'hover:bg-gray-50'}`}
                       style={active ? { background: st.color + '14' } : undefined}>
                       <td className="px-3 py-2 align-top" style={{ borderRight: `3px solid ${st.color}` }}>
-                        <p className="font-semibold text-gray-800 leading-snug">{p.title}</p>
+                        <p className={`font-semibold leading-snug ${cancelled ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{p.title}</p>
                         {!isExpanded && where && <p className="text-[11px] text-gray-400 truncate max-w-[14rem]">{where}</p>}
                         {p.locationSource === 'none' && (
                           <p className="text-[10px] text-amber-600">לא אותר במפה</p>
                         )}
                       </td>
                       {isExpanded && <td className="px-2 py-2 text-xs text-gray-600 align-top">{where || '—'}</td>}
-                      <td className="px-2 py-2 text-xs text-gray-600 whitespace-nowrap align-top tabular-nums">{formatDateTime(p.trafficStartDate, p.trafficStartTime)}</td>
-                      <td className="px-2 py-2 text-xs text-gray-600 whitespace-nowrap align-top tabular-nums">{formatDateTime(p.trafficClosureDate, p.trafficEndTime)}</td>
+                      <td className={`px-2 py-2 text-xs whitespace-nowrap align-top tabular-nums ${cancelled ? 'text-gray-400 line-through' : 'text-gray-600'}`}>{formatDateTime(p.trafficStartDate, p.trafficStartTime)}</td>
+                      <td className={`px-2 py-2 text-xs whitespace-nowrap align-top tabular-nums ${cancelled ? 'text-gray-400 line-through' : 'text-gray-600'}`}>{formatDateTime(p.trafficClosureDate, p.trafficEndTime)}</td>
                       <td className="px-2 py-2 align-top"><StatusBadge status={status} small={!isExpanded} /></td>
                       <td className="px-1 py-2 align-top text-gray-400">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</td>
                     </tr>
                     {open && (
                       <tr className="border-b border-gray-100" style={{ background: st.color + '0a' }}>
                         <td colSpan={isExpanded ? 6 : 5} className="px-4 py-3">
+                          {cancelled && (
+                            <div className="mb-3 flex items-center gap-1.5 flex-wrap text-xs text-gray-600 bg-gray-100 border border-gray-200 rounded-lg px-3 py-2">
+                              <Ban size={13} /> <b>ההסדר בוטל</b>
+                              {c?.at && <span>· {shortDate(c.at, true)}</span>}
+                              {c?.by && <span>· ע"י {c.by}</span>}
+                              {c?.reason && <span>· סיבה: {c.reason}</span>}
+                              {!c && <span>· לפי סטטוס הטיפול</span>}
+                            </div>
+                          )}
                           {p.image && (
                             <div className="mb-3 max-w-xs">
                               <ImageThumb src={toDirectImageUrl(p.image)} title={p.title} height={130}
@@ -233,6 +252,18 @@ export function TrafficTab({ arrangements, activeProject, onSelect, isExpanded, 
                                 className="flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100">
                                 <Pencil size={12} /> עריכה
                               </button>
+                              {cancelled ? (onRestore && (
+                                <button onClick={async e => { e.stopPropagation(); setRestoring(p.id); try { await onRestore(p); } finally { setRestoring(null); } }}
+                                  disabled={restoring === p.id}
+                                  className="flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-blue-50 disabled:opacity-50">
+                                  <RotateCcw size={12} /> שחזר הסדר
+                                </button>
+                              )) : (onCancel && (
+                                <button onClick={e => { e.stopPropagation(); setCancelling(p); }}
+                                  className="flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg border border-red-300 text-red-700 hover:bg-red-50">
+                                  <Ban size={12} /> בוטל - סמן כבוטל
+                                </button>
+                              ))}
                               {confirmDel === p.id ? (
                                 <>
                                   <button onClick={async e => { e.stopPropagation(); await onDelete?.(p); setConfirmDel(null); }}
@@ -260,6 +291,15 @@ export function TrafficTab({ arrangements, activeProject, onSelect, isExpanded, 
           </table>
         )}
       </div>
+      {cancelling && onCancel && (
+        <CancelDialog name={cancelling.title.trim()} weekendLabel={weekendLabel}
+          onConfirm={reason => onCancel(cancelling, reason)} onClose={() => setCancelling(null)} />
+      )}
+      {counts.cancelled > 0 && (
+        <p className="mx-3 mb-2 text-[11px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-1.5">
+          הסדר שבוטל נשאר ברשימה (לא נמחק), נצבע באפור ולא נספר כ"פעיל" או כ"הסתיים". "שחזר הסדר" מחזיר אותו לסטטוס לפי התאריכים.
+        </p>
+      )}
       {zoomImage && <ImageLightbox src={zoomImage.src} title={zoomImage.title} onClose={() => setZoomImage(null)} />}
       <div className="px-3 py-1.5 border-t border-gray-100 text-[11px] text-gray-400 shrink-0">
         מוצגים {filtered.length} מתוך {arrangements.length} הסדרים

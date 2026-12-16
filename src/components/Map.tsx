@@ -3,7 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, GeoJSON as Le
 import 'leaflet/dist/leaflet.css';
 import { StoryPoint, Project, RailSegment, getStatusStyle, getSegmentStyle, STATUS_COLORS, SEGMENT_STATUS_COLORS, PROJECT_TYPES } from '../types';
 import { toDirectImageUrl } from '../lib/image';
-import { TRAFFIC_STATUS, TRAFFIC_STATUS_ORDER, TrafficStatus, getTrafficStatus, formatDateTime, isTraffic, hasCoords, useMinuteTick } from '../lib/traffic';
+import { TRAFFIC_STATUS, TRAFFIC_STATUS_ORDER, TrafficStatus, emptyStatusCounts, getTrafficStatus, formatDateTime, isTraffic, hasCoords, useMinuteTick } from '../lib/traffic';
 import L from 'leaflet';
 import { ImageLightbox, ImageThumb } from './ImageLightbox';
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -72,7 +72,9 @@ function makeTrafficIcon(status: TrafficStatus, isActive: boolean): L.DivIcon {
   const ring  = isActive ? pulseRing(color, size) : '';
   // white border plus a dark outer ring keeps these apart from the (smaller, borderless-ring) station dots
   const shadow = '0 0 0 1.5px #1f2937, 0 2px 5px rgba(0,0,0,0.45)';
-  const inner = status === 'no_end'
+  const inner = status === 'cancelled'
+    ? `<div style="position:relative;width:${size}px;height:${size}px;background:${color};border:2.5px solid white;border-radius:50%;box-shadow:${shadow};opacity:.85;display:flex;align-items:center;justify-content:center;color:#fff;font:900 ${Math.round(size * 0.6)}px/1 system-ui,sans-serif">⊘</div>`
+    : status === 'no_end'
     ? `<div style="position:relative;width:${size}px;height:${size}px;background:${color};border:2.5px solid white;border-radius:50%;box-shadow:${shadow};display:flex;align-items:center;justify-content:center;color:#422006;font:900 ${Math.round(size * 0.62)}px/1 system-ui,sans-serif">!</div>`
     : `<div style="position:relative;width:${size}px;height:${size}px;background:${color};border:2.5px solid white;border-radius:50%;box-shadow:${shadow}"></div>`;
   return L.divIcon({
@@ -102,12 +104,12 @@ function MapLegend({ counts, visible, onToggle, showTraffic, showStations }: {
       {showTraffic && (
         <>
           <span className="font-bold text-gray-700">הסדרי תנועה</span>
-          {TRAFFIC_STATUS_ORDER.filter(s => counts[s] > 0 || s !== 'upcoming').map(s => {
+          {TRAFFIC_STATUS_ORDER.filter(s => counts[s] > 0 || (s !== 'upcoming' && s !== 'cancelled')).map(s => {
             const st = TRAFFIC_STATUS[s], on = visible[s];
             return (
               <button key={s} type="button" onClick={() => onToggle(s)} title={on ? 'הסתר במפה' : 'הצג במפה'}
                 className={`flex items-center gap-1 text-gray-700 ${on ? '' : 'opacity-35 line-through'}`}>
-                <span className="w-2.5 h-2.5 rounded-full inline-flex items-center justify-center text-[8px] font-black text-yellow-900" style={{ background: st.color, boxShadow: '0 0 0 1px #1f2937' }}>{s === 'no_end' ? '!' : ''}</span>
+                <span className="w-2.5 h-2.5 rounded-full inline-flex items-center justify-center text-[8px] font-black text-yellow-900" style={{ background: st.color, boxShadow: '0 0 0 1px #1f2937' }}>{s === 'no_end' ? '!' : s === 'cancelled' ? <span className="text-white">⊘</span> : ''}</span>
                 {s === 'no_end' ? 'חסר תאריך' : st.label} <b className="tabular-nums">{counts[s]}</b>
               </button>
             );
@@ -338,7 +340,7 @@ export function Map({ points, activePoint, onMarkerClick, projects: allProjects,
   }, [blockageTitles]);
 
   const [zoomImage, setZoomImage] = useState<{ src: string; title: string } | null>(null);
-  const [trafficVis, setTrafficVis] = useState<Record<TrafficStatus, boolean>>({ upcoming: true, active: true, ended: true, no_end: true });
+  const [trafficVis, setTrafficVis] = useState<Record<TrafficStatus, boolean>>({ upcoming: true, active: true, ended: true, no_end: true, cancelled: true });
   const tick = useMinuteTick();   // statuses follow the clock (start and end times)
   const trafficStatusOf = useMemo(() => {
     const m: Record<string, TrafficStatus> = {};
@@ -347,7 +349,7 @@ export function Map({ points, activePoint, onMarkerClick, projects: allProjects,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects, tick]);
   const trafficCounts = useMemo(() => {
-    const c: Record<TrafficStatus, number> = { upcoming: 0, active: 0, ended: 0, no_end: 0 };
+    const c = emptyStatusCounts();
     projects.filter(p => isTraffic(p) && hasCoords(p.location)).forEach(p => c[trafficStatusOf[p.id]]++);
     return c;
   }, [projects, trafficStatusOf]);
@@ -381,7 +383,7 @@ export function Map({ points, activePoint, onMarkerClick, projects: allProjects,
     setLayers({ railLines: on, stations: on, projects: on });
     setStatusVis(prev => Object.fromEntries(Object.keys(prev).map(k => [k, on])));
     setBlockageVis(prev => Object.fromEntries(Object.keys(prev).map(k => [k, on])));
-    setTrafficVis({ upcoming: on, active: on, ended: on, no_end: on });
+    setTrafficVis({ upcoming: on, active: on, ended: on, no_end: on, cancelled: on });
     if (on) setOnlyWeekend(false);
   };
 
@@ -532,7 +534,7 @@ export function Map({ points, activePoint, onMarkerClick, projects: allProjects,
                     color: trafficStatusOf[project.id] === 'no_end' ? '#854d0e' : TRAFFIC_STATUS[trafficStatusOf[project.id]].color,
                     border:`1px solid ${TRAFFIC_STATUS[trafficStatusOf[project.id]].color}66`, borderRadius:999, padding:'1px 8px',
                     fontSize:11, fontWeight:700, marginBottom:6 }}>
-                    {trafficStatusOf[project.id] === 'no_end' ? '⚠ ' : '● '}{TRAFFIC_STATUS[trafficStatusOf[project.id]].label}
+                    {trafficStatusOf[project.id] === 'no_end' ? '⚠ ' : trafficStatusOf[project.id] === 'cancelled' ? '⊘ ' : '● '}{TRAFFIC_STATUS[trafficStatusOf[project.id]].label}
                   </span>
                   <table style={{ fontSize:12, color:'#444', width:'100%', borderCollapse:'collapse' }}>
                     <tbody>

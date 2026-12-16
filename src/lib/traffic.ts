@@ -2,15 +2,21 @@ import { useEffect, useState } from 'react';
 import { Project, StoryPoint, GeoPoint } from '../types';
 
 // ── Traffic-arrangement status (derived from dates, never stored) ─────────────
-export type TrafficStatus = 'upcoming' | 'active' | 'ended' | 'no_end';
+export type TrafficStatus = 'upcoming' | 'active' | 'ended' | 'no_end' | 'cancelled';
 
 export const TRAFFIC_STATUS: Record<TrafficStatus, { label: string; color: string; bg: string; text: string; legend: string }> = {
   upcoming: { label: 'טרם החל',        color: '#f97316', bg: 'bg-orange-100', text: 'text-orange-700', legend: 'מועד ההתחלה טרם הגיע' },
   active:   { label: 'פעיל',           color: '#16a34a', bg: 'bg-green-100',  text: 'text-green-700',  legend: 'בין מועד ההתחלה לסיום' },
   ended:    { label: 'הסתיים',         color: '#dc2626', bg: 'bg-red-100',    text: 'text-red-700',    legend: 'מועד הסיום חלף' },
   no_end:   { label: 'חסר תאריך סיום', color: '#eab308', bg: 'bg-yellow-100', text: 'text-yellow-800', legend: 'לא הוזן תאריך סיום' },
+  cancelled:{ label: 'בוטל',           color: '#9ca3af', bg: 'bg-gray-200',   text: 'text-gray-600',   legend: 'ההסדר בוטל' },
 };
-export const TRAFFIC_STATUS_ORDER: TrafficStatus[] = ['active', 'upcoming', 'ended', 'no_end'];
+export const TRAFFIC_STATUS_ORDER: TrafficStatus[] = ['active', 'upcoming', 'ended', 'no_end', 'cancelled'];
+export const emptyStatusCounts = (): Record<TrafficStatus, number> => ({ upcoming: 0, active: 0, ended: 0, no_end: 0, cancelled: 0 });
+
+/** Cancelled by hand ("⊘ בוטל") or by its handling status. Cancelling never deletes the arrangement. */
+export const isCancelledArrangement = (p: Pick<Project, 'extra' | 'arrangementStatus'>) =>
+  !!p.extra?.cancelled || /בוטל|מבוטל/.test(p.extra?.handlingStatus ?? '') || /^\s*(בוטל|מבוטל)/.test(p.arrangementStatus ?? '');
 
 export const isTraffic = (p: Project) => p.projectType === 'הסדרי_תנועה';
 
@@ -86,9 +92,10 @@ export function formatDateTime(date?: string | null, time?: string | null): stri
  * the arrangement runs until the end of its end day.
  */
 export function getTrafficStatus(
-  p: Pick<Project, 'trafficStartDate' | 'trafficClosureDate' | 'trafficStartTime' | 'trafficEndTime'>,
+  p: Pick<Project, 'trafficStartDate' | 'trafficClosureDate' | 'trafficStartTime' | 'trafficEndTime'> & Partial<Pick<Project, 'extra' | 'arrangementStatus'>>,
   now = new Date(),
 ): TrafficStatus {
+  if (isCancelledArrangement(p)) return 'cancelled';
   const end = combineDateTime(p.trafficClosureDate, p.trafficEndTime, true);
   if (!end) return 'no_end';
   const start = combineDateTime(p.trafficStartDate, p.trafficStartTime, false);

@@ -1,7 +1,7 @@
 import { Project, StoryPoint } from '../types';
-import { TRAFFIC_STATUS, TrafficStatus, getTrafficStatus, isTraffic, matchStation, normalizeName } from './traffic';
+import { TRAFFIC_STATUS, TrafficStatus, getTrafficStatus, isCancelledArrangement, isTraffic, matchStation, normalizeName } from './traffic';
 import { Weekend, inWeekend, hasDates } from './weekend';
-import { WeekendSummary, coverageOf } from './weekendData';
+import { WeekendSummary, coverageOf, isCovered, locationKey } from './weekendData';
 
 /** Status of a weekend row: the date status, or a state that comes from the file / handling status. */
 export type RowStatus = TrafficStatus | 'pending' | 'cancelled' | 'missing';
@@ -12,7 +12,7 @@ export const ROW_STATUS: Record<RowStatus, { label: string; color: string; bg: s
   ended:     { ...TRAFFIC_STATUS.ended },
   no_end:    { ...TRAFFIC_STATUS.no_end, label: 'חסר תאריך' },
   pending:   { label: 'ממתין לאישור', color: '#8b5cf6', bg: 'bg-violet-100', text: 'text-violet-700' },
-  cancelled: { label: 'בוטל',          color: '#9ca3af', bg: 'bg-gray-100',   text: 'text-gray-600' },
+  cancelled: { label: 'בוטל',          color: '#9ca3af', bg: 'bg-gray-200',   text: 'text-gray-600' },
   missing:   { label: 'לא קיים במערכת', color: '#7f1d1d', bg: 'bg-red-50',    text: 'text-red-800' },
 };
 export const ROW_STATUS_ORDER: RowStatus[] = ['active', 'upcoming', 'ended', 'no_end', 'pending', 'cancelled', 'missing'];
@@ -26,10 +26,12 @@ export interface WeekendRow {
   arrangement?: Project;
   status: RowStatus;
   fromFile: boolean;
+  overrideKey?: string;      // key in the weekend file's overrides (rows from the file)
+  cancel?: { source: 'arrangement' | 'manual' | 'file'; at?: string; by?: string; reason?: string };
 }
 
 const isCancelled = (s?: string) => !!s && /בוטל|מבוטל/.test(s);
-const isPending   = (s?: string) => !!s && /טרם אושר|ממתין|בהליך אישור/.test(s);
+const isPending   = (s?: string) => !!s && /טרם אושר|טרם התקבל|ממתין|בהליך אישור/.test(s);
 
 export function kindOf(p: Project): string | undefined {
   if (p.extra?.kind) return p.extra.kind;
@@ -80,8 +82,16 @@ export function buildWeekendRows(all: Project[], summary: WeekendSummary | undef
     order.forEach(({ l, i }) => {
       const p = find(l.location, l.project);
       if (p) claimed.add(p.id);
-      const status: RowStatus = isCancelled(l.note) ? 'cancelled' : isPending(l.note) ? 'pending' : p ? arrangementRowStatus(p, now) : 'missing';
-      byIndex[i] = { key: `f${i}`, location: l.location, project: l.project, kind: l.kind, note: l.note, arrangement: p, status, fromFile: true };
+      const overrideKey = locationKey(l.location, l.project);
+      const ov = summary.overrides?.[overrideKey];
+      const arrCancelled = !!p && isCancelledArrangement(p);
+      const cancelled = (ov ? ov.cancelled : isCancelled(l.note)) || arrCancelled;
+      const status: RowStatus = cancelled ? 'cancelled' : isPending(l.note) ? 'pending' : p ? arrangementRowStatus(p, now) : 'missing';
+      const cancel: WeekendRow['cancel'] = !cancelled ? undefined
+        : arrCancelled && p!.extra?.cancelled ? { source: 'arrangement', ...p!.extra.cancelled }
+        : ov?.cancelled ? { source: 'manual', at: ov.at, by: ov.by, reason: ov.reason }
+        : { source: 'file', reason: 'בוטל בסיכום הדרישות' };
+      byIndex[i] = { key: `f${i}`, location: l.location, project: l.project, kind: l.kind, note: l.note, arrangement: p, status, fromFile: true, overrideKey, cancel };
     });
     rows.push(...byIndex);
   }
@@ -90,6 +100,7 @@ export function buildWeekendRows(all: Project[], summary: WeekendSummary | undef
     .forEach(p => rows.push({
       key: p.id, location: p.locationName || p.matchedStation || p.title, kind: kindOf(p),
       arrangement: p, status: arrangementRowStatus(p, now), fromFile: false,
+      cancel: isCancelledArrangement(p) ? { source: 'arrangement' as const, ...p.extra?.cancelled } : undefined,
     }));
   return rows;
 }
@@ -103,12 +114,12 @@ export function attentionItems(rows: WeekendRow[], summary?: WeekendSummary): At
   rows.forEach(r => {
     if (r.status === 'missing') out.push({ icon: 'missing', strong: r.location, text: 'מופיע בסיכום הדרישות ואין לו הסדר תנועה', section: 'timeline' });
     else if (r.status === 'pending') out.push({ icon: 'pending', strong: r.location, text: 'טרם התקבל אישור', arrangementId: r.arrangement?.id });
-    else if (r.status === 'cancelled' && r.arrangement) out.push({ icon: 'cancelled', strong: `${r.location}${r.project ? ` ${r.project.trim()}` : ''}`, text: 'בוטל, להסיר מהמפה', arrangementId: r.arrangement.id });
+    else if (r.status === 'cancelled' && r.arrangement && !isCancelledArrangement(r.arrangement)) out.push({ icon: 'cancelled', strong: `${r.location}${r.project ? ` ${r.project.trim()}` : ''}`, text: 'בוטל, להסיר מהמפה', arrangementId: r.arrangement.id });
     else if (r.status === 'no_end') out.push({ icon: 'date', strong: r.location, text: hasDates(r.arrangement!) ? 'חסר תאריך סיום' : 'אין תאריכים במערכת', arrangementId: r.arrangement?.id });
   });
   summary?.resources.forEach(res => {
     const c = coverageOf(res);
-    if (c !== null && c < 80) out.push({ icon: 'gap', strong: res.name, text: `כיסוי ${c}% בלבד (${res.actual} מתוך ${res.demand})`, section: 'demand' });
+    if (!isCovered(res) && c !== null) out.push({ icon: 'gap', strong: res.name, text: `כיסוי ${c}% בלבד (${res.actual} מתוך ${res.demand})`, section: 'demand' });
   });
   if (summary) {
     const sh = summary.kpis.shorts;

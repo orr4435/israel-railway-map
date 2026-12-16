@@ -78,8 +78,8 @@ export function localAnswer(q: string, d: JimmyData): Answer | null {
     const r = d.summary?.resources.find(x => x.demand && x.actual != null);
     const c = r ? coverageOf(r) : null;
     return {
-      intro: '"דרישה" היא כמה אנשים או משאבים נדרשים לפי סיכום הדרישות של סוף השבוע. "בפועל" הוא כמה שובצו בפועל. הפער = בפועל פחות דרישה: מינוס אדום הוא חוסר, פלוס ירוק הוא עודף, והכיסוי הוא האחוז שבפועל מתוך הדרישה.',
-      items: r ? [{ icon: c! < 100 ? 'gap' : 'active', strong: r.name, text: `דרישה ${r.demand}, בפועל ${r.actual}, פער ${(r.actual ?? 0) - (r.demand ?? 0)}, כיסוי ${c}%` }] : undefined,
+      intro: '"דרישה" היא כמה מקומות צריך לכסות לפי סיכום הדרישות של סוף השבוע. "בפועל" הוא כמה אנשים שובצו. אדם אחד יכול למלא יותר ממקום אחד, ולכן "בפועל" קטן מהדרישה זה לא חוסר: הכיסוי מלא אלא אם בקובץ כתוב אחרת.',
+      items: r ? [{ icon: 'active', strong: r.name, text: `דרישה ${r.demand}, בפועל ${r.actual} (${c}% מהמקומות במספר אנשים)` }] : undefined,
       actions: [{ kind: 'dashboard', label: 'פתח סיכום דרישות', section: 'demand' }],
       source: d.summary ? `מקור: ${d.summary.fileName}` : 'אין עדיין קובץ סיכום דרישות לסופ"ש הזה',
     };
@@ -100,7 +100,7 @@ export function localAnswer(q: string, d: JimmyData): Answer | null {
       const jobs = d.summary.jobs.filter(j => j.dept === named);
       return {
         intro: `ל${named} ${jobs.length} עבודות בסופ"ש ${w}:`,
-        items: jobs.slice(0, 8).map(j => ({ icon: 'dot' as const, strong: j.requestNo ? `בקשה ${j.requestNo}` : (j.title ?? 'עבודה'), text: [j.subtype, j.manager && `מנה"פ ${j.manager}`, j.location].filter(Boolean).join(' · ') })),
+        items: jobs.slice(0, 8).map(j => ({ icon: 'dot' as const, strong: j.location || (j.requestNo ? `בקשה ${j.requestNo}` : 'עבודה'), text: [j.subtype, j.manager && `מנה"פ ${j.manager}`, j.title?.split('\n')[0]].filter(Boolean).join(' · ') })),
         actions: [{ kind: 'dashboard', label: 'פתח עבודות לפי מנהלת', section: 'depts' }],
         source: `מקור: ${d.summary.fileName}`,
       };
@@ -186,10 +186,8 @@ export const TOUR: TourStep[] = [
       return parts.length ? `לדוגמה: ${parts.join(' ')}` : null;
     } },
   { card: 6, title: 'סיכום דרישות',
-    body: () => 'לכל סוג משאב: כמה נדרש (דרישה), כמה שובץ (בפועל), הפער ביניהם ופס כיסוי. מינוס אדום = חסרים אנשים, פלוס ירוק = יש עודף. מתחת: כמות העבודות, התפיסות, המקצרים והכלים הניידים. "PDF להנהלה" מפיק דף סיכום להדפסה או לשליחה.',
-    example: d => { const r = d.summary?.resources.find(x => x.demand && x.actual != null && x.actual < x.demand); return r ? `לדוגמה: ${r.name} - נדרשים ${r.demand}, שובצו ${r.actual}, חסרים ${(r.demand ?? 0) - (r.actual ?? 0)}.` : null; } },
-  { card: 7, title: 'עבודות חוץ',
-    body: () => 'כמה ממונים ומלווים נדרשים לעבודות חוץ (עבודות של גורמים חיצוניים ליד המסילה), והסה"כ. אלה מספרי דרישה בלבד.' },
+    body: () => 'בצד ימין "חטיבת פיתוח": לכל סוג משאב כמה מקומות צריך לכסות (דרישה), כמה אנשים שובצו (בפועל) והכיסוי. אדם אחד יכול למלא יותר ממקום אחד, ולכן בפועל קטן מהדרישה זה לא חוסר. מתחת "חטיבות נוספות". בצד שמאל הסה"כ: משאבים, תפיסות, מקצרים, כלים ניידים (צהוב = טרם הוזן) וכמות העבודות. "PDF להנהלה" מפיק דף סיכום.',
+    example: d => { const r = d.summary?.resources.find(x => x.demand && x.actual != null && x.actual < x.demand); return r ? `לדוגמה: ${r.name} - ${r.demand} מקומות כוסו על ידי ${r.actual} אנשים, כי כל אחד מילא יותר ממקום אחד.` : null; } },
   { card: 8, title: 'עבודות לפי מנהלת',
-    body: () => 'כמה עבודות יש לכל מנהלת או אגף בסוף השבוע. אורך הפס הוא הכמות, ובמנהלת חשמול הפס מחולק להקמה ותחזוקה. לחיצה על מנהלת פותחת את רשימת העבודות שלה עם מספר הבקשה והמנה"פ.' },
+    body: () => 'כמה עבודות יש לכל מנהלת או אגף בסוף השבוע, לפי גיליון הסופ"ש בקובץ, וטווח התאריכים שלו. אורך הפס הוא הכמות. מנהלת חשמול מוצגת בשתי רמות: שורה ראשית עם הסה"כ ושורה לכל תת-מנהלת (הקמה ותחזוקה). לחיצה על מנהלת או תת-מנהלת פותחת את רשימת העבודות שלה: מיקום, מנה"פ, מהות העבודה והערות.' },
 ];

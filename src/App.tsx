@@ -9,7 +9,7 @@ import { loadProjects as loadSheetProjects, loadCustomStations as loadSheetStati
 import * as db from './lib/db';
 import { LoginModal, LoginScreen, NoAccessScreen } from './components/LoginModal';
 import { EditorsModal } from './components/EditorsModal';
-import { resolveTrafficLocations, useMinuteTick, isTraffic, matchStation } from './lib/traffic';
+import { resolveTrafficLocations, useMinuteTick, isTraffic, matchStation, isCancelledArrangement } from './lib/traffic';
 import { TopBar, View, Hit } from './components/shell/TopBar';
 import { SideNav, MobileNav } from './components/shell/SideNav';
 import { DashboardView } from './components/dashboard/DashboardView';
@@ -21,7 +21,7 @@ import { Jimmy, TourBubble } from './components/Jimmy';
 import { TOUR, JimmyData, Action } from './lib/jimmy';
 import { currentWeekend, weekendFromId, weekendOptions } from './lib/weekend';
 import { useWeekendFiles } from './lib/useWeekendFiles';
-import { buildWeekendRows, attentionItems } from './lib/weekendModel';
+import { buildWeekendRows, attentionItems, WeekendRow } from './lib/weekendModel';
 
 type SyncStatus = 'idle' | 'loading' | 'ok' | 'error';
 
@@ -265,6 +265,39 @@ function App() {
     } catch (e) { setSyncStatus('error'); setError(`שגיאה במחיקה: ${e instanceof Error ? e.message : e}`); }
   };
 
+  // ── "⊘ בוטל": cancelling marks an arrangement (or a row of the weekend file) and never deletes it ──
+  const whoAmI = () => (userEmail ? userEmail.split('@')[0] : undefined);
+  const saveArrangement = async (p: Project) => {
+    const saved = await db.updateProject(p);
+    setProjects(prev => prev.map(x => (x.id === saved.id ? saved : x)));
+    setActiveProject(a => (a?.id === saved.id ? saved : a)); setSyncStatus('ok');
+  };
+  const cancelArrangement = async (p: Project, reason: string) => {
+    const base = projects.find(x => x.id === p.id) ?? p;
+    await saveArrangement({ ...base, extra: { ...base.extra, cancelled: { at: new Date().toISOString(), by: whoAmI(), reason: reason || undefined, weekend: weekendId } } });
+  };
+  const restoreArrangement = async (p: Project) => {
+    const base = projects.find(x => x.id === p.id) ?? p;
+    const extra = { ...base.extra };
+    delete extra.cancelled;
+    if (/בוטל|מבוטל/.test(extra.handlingStatus ?? '')) delete extra.handlingStatus;
+    await saveArrangement({ ...base, extra, arrangementStatus: /^\s*(בוטל|מבוטל)/.test(base.arrangementStatus ?? '') ? undefined : base.arrangementStatus });
+  };
+  const cancelWeekendRow = async (r: WeekendRow, reason: string) => {
+    if (r.arrangement) return cancelArrangement(r.arrangement, reason);
+    if (r.overrideKey) await weekendData.setOverride(weekendId, r.overrideKey, { cancelled: true, at: new Date().toISOString(), by: whoAmI(), reason: reason || undefined });
+  };
+  const restoreWeekendRow = async (r: WeekendRow) => {
+    if (r.arrangement && isCancelledArrangement(r.arrangement)) await restoreArrangement(r.arrangement);
+    if (r.overrideKey && (r.cancel?.source === 'file' || r.cancel?.source === 'manual' || weekendFile?.data.overrides?.[r.overrideKey])) {
+      const fileSaysCancelled = /בוטל|מבוטל/.test(r.note ?? '');
+      await weekendData.setOverride(weekendId, r.overrideKey, fileSaysCancelled ? { cancelled: false, at: new Date().toISOString(), by: whoAmI() } : null);
+    }
+  };
+  const withError = <A extends unknown[]>(fn: (...a: A) => Promise<void>) => async (...a: A) => {
+    try { await fn(...a); } catch (e) { setSyncStatus('error'); setError(`שגיאה בעדכון הביטול: ${e instanceof Error ? e.message : e}`); throw e; }
+  };
+
   const handleAddProject = async (s: Omit<Project, 'id'>) => {
     try {
       const saved = await db.saveProject(s);
@@ -373,7 +406,9 @@ function App() {
               {view === 'traffic' ? (
                 <TrafficView arrangements={resolvedProjects.filter(isTraffic)} rows={weekendRows} weekend={weekend} file={weekendFile}
                   activeProject={activeProject} onSelect={p => { selectProject(p); if (isMobile) setView('map'); }} isExpanded={isExpanded}
-                  canEdit={useDb && editor} onEdit={p => setEditingProject(p)} onDelete={handleDeleteProject} />
+                  canEdit={useDb && editor} onEdit={p => setEditingProject(p)} onDelete={handleDeleteProject}
+                  onCancelRow={withError(cancelWeekendRow)} onRestoreRow={withError(restoreWeekendRow)}
+                  onCancelArrangement={withError(cancelArrangement)} onRestoreArrangement={withError(restoreArrangement)} />
               ) : <StoryPanel tab={panelTab}
                 points={points}         activePoint={activePoint}    onPointSelect={selectStation}
                 projects={resolvedProjects} activeProject={activeProject} onProjectSelect={selectProject}

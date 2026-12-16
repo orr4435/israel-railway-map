@@ -4,7 +4,7 @@ import { StoryPoint, getStatusStyle } from '../../types';
 import { Weekend } from '../../lib/weekend';
 import { WeekendFile } from '../../lib/useWeekendFiles';
 import { WeekendRow, AttentionItem, countBy, kindOf } from '../../lib/weekendModel';
-import { totals } from '../../lib/weekendData';
+import { totals, isCovered } from '../../lib/weekendData';
 import { printWeekendSummary } from '../../lib/printSummary';
 
 export function useIsMobile(): boolean {
@@ -95,7 +95,7 @@ export function MobileSummary({ weekend, file, rows, attention }: {
         {tile(t?.jobs ?? '—', 'עבודות')}
         {tile(s?.kpis.captures?.value ?? '—', 'תפיסות')}
         {tile(s?.kpis.shorts?.value != null ? `${s.kpis.shorts.approx ? '≈' : ''}${s.kpis.shorts.value}` : '—', 'מקצרים')}
-        {tile(t?.coverage != null ? `${t.coverage}%` : '—', 'כיסוי משאבים', t?.coverage != null && t.coverage < 90)}
+        {tile(t?.coverage != null ? `${t.coverage}%` : '—', 'כיסוי דרישות', t?.coverage != null && t.coverage < 100)}
       </div>
 
       {!!s?.resources.length && (
@@ -103,15 +103,15 @@ export function MobileSummary({ weekend, file, rows, attention }: {
           <h3 className="font-bold mb-2">משאבים</h3>
           <div className="space-y-2.5">
             {s.resources.filter(r => r.demand && r.actual != null).map(r => {
-              const ok = (r.actual ?? 0) >= (r.demand ?? 0);
+              const ok = isCovered(r);   // one person can fill more than one place
               return (
                 <div key={r.name}>
                   <div className="flex justify-between text-sm">
                     <span className="font-medium">{r.name}</span>
-                    <span className="text-gray-500"><b className={ok ? 'text-green-600' : 'text-red-600'}>{r.actual}</b> מתוך {r.demand}</span>
+                    <span className="text-gray-500">דרישה {r.demand} · בפועל <b className={ok ? 'text-green-600' : 'text-red-600'}>{r.actual}</b>{ok ? ' · ✓ מלא' : ''}</span>
                   </div>
                   <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden mt-1">
-                    <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.round(((r.actual ?? 0) / (r.demand || 1)) * 100))}%`, background: ok ? '#16a34a' : '#dc2626' }} />
+                    <div className="h-full rounded-full" style={{ width: ok ? '100%' : `${Math.min(100, Math.round(((r.actual ?? 0) / (r.demand || 1)) * 100))}%`, background: ok ? '#16a34a' : '#dc2626' }} />
                   </div>
                 </div>
               );

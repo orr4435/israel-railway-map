@@ -32,8 +32,11 @@ export function DataFiles({ weekend, file, canEdit, shared, onUpload, onRemove, 
   const pick = () => requireEditor(() => input.current?.click());
 
   const t = totals(file?.data);
+  // the job sheet's dates ("03-05.12.2026") against the weekend the file was uploaded to
+  const unpad = (x: string) => x.replace(/\b0(\d)/g, '$1').replace(/\//g, '.');
+  const otherWeekend = file?.data.period && unpad(file.data.period) !== unpad(weekend.fullLabel) ? file.data.period : null;
   const feeds = [
-    ['מדדי סופ"ש', 1], ['סיכום דרישות', 6], ['עבודות חוץ', 7], ['עבודות לפי מנהלת', 8],
+    ['מדדי סופ"ש', 1], ['סיכום דרישות ועבודות חוץ', 6], ['עבודות לפי מנהלת', 8],
   ] as const;
 
   return (
@@ -49,7 +52,7 @@ export function DataFiles({ weekend, file, canEdit, shared, onUpload, onRemove, 
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-sm text-gray-800 truncate" dir="auto">{file.fileName}</p>
               <p className="text-[11px] text-green-700">
-                ✓ נקלט · {file.data.rowCount} שורות{t && t.depts ? ` · ${t.depts} מנהלות` : ''}{file.data.locations.length ? ` · ${file.data.locations.length} מיקומים` : ''} · עודכן {fmt(file.uploadedAt)}
+                ✓ נקלט · {file.data.period ? `סופ"ש ${file.data.period} · ` : ''}{file.data.jobs.length ? `${file.data.jobs.length} עבודות` : `${file.data.rowCount} שורות`}{t && t.depts ? ` · ${t.depts} מנהלות` : ''}{file.data.locations.length ? ` · ${file.data.locations.length} מיקומים` : ''} · עודכן {fmt(file.uploadedAt)}
               </p>
             </div>
             <div className="flex gap-1.5 shrink-0">
@@ -89,6 +92,7 @@ export function DataFiles({ weekend, file, canEdit, shared, onUpload, onRemove, 
       <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px]">
         <button onClick={() => downloadTemplate(weekend.label)} className="flex items-center gap-1 text-blue-700 hover:underline"><Download size={12} /> הורד תבנית קובץ</button>
         {!shared && canEdit && <span className="text-amber-700">הקובץ נשמר בדפדפן הזה בלבד עד שיורץ קובץ ההגדרה supabase/setup_weekend.sql</span>}
+        {otherWeekend && <span className="text-amber-700 font-semibold">שים לב: גיליון העבודות בקובץ הוא לסופ"ש {otherWeekend}, והקובץ הועלה לסופ"ש {weekend.fullLabel}. אפשר לבחור את הסופ"ש הנכון בבורר שבכותרת ולהעלות אליו.</span>}
         {err && <span className="text-red-600">{err}</span>}
       </div>
     </Card>
